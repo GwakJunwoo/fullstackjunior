@@ -935,17 +935,142 @@
       rbRender(!d.same);
     }).catch(function (e) { if (keyErr(e)) return; RB.err = emsg(e); rbRender(false); }).then(function () { RB.busy = false; });
   }
-  function boStrip(d) {   // 만기순 금리 변동 띠(2년 지표 ~ 3선 바스켓 ~ 3선 ~ 5년 지표) — 엔진 strip 그대로(정렬 · 변동 bp 포함 · 웹 계산 0)
-    var st = (d && d.strip) || [], defs = (d && d.defs) || {};
-    $('boStrip').innerHTML = !st.length ? '' : st.map(function (s) {
-      var fut = s.kind === 'fut';
+  // 만기순 금리 실시간 차트(사용자 2026-11-30) — 띠 칸 자리를 차트로: x = 09:05~16:05 고정(선이 오른쪽으로 자란다) · 바스켓 3종목 + 3선 = 굵게 · 2년/5년 지표 = 흐리게
+  //   엔진 strip(지금 값) + strip_series(30초 격자 · 칸 i = t0 + i·step 시각까지 마지막으로 본 값) 그대로 — 웹 계산 0(전일 대비 보기만 (y − 전일 민평)×100)
+  var SC = { d: null, mode: 'y', hide: {}, hover: null, bound: false };
+  try { var _scm = localStorage.getItem('otc.sc.mode'); if (_scm === 'bp' || _scm === 'y') SC.mode = _scm; } catch (e) { /* 저장값 없음 */ }
+  function scCol(it, k) {   // 바스켓 = 계열색 1~3 · 3선 = 잉크 · 지표(흐림) = 계열색 4·5
+    if (it.kind === 'fut') return '--wb-ink';
+    return '--wb-series-' + (it.basket ? (1 + (k.b++ % 3)) : (4 + (k.o++ % 2)));
+  }
+  function scItems(d) {   // 칩 · 선 · 툴팁이 같은 줄 세트(엔진 strip 순서 = 만기순)
+    var st = (d && d.strip) || [], ss = (d && d.strip_series) || {}, by = {}, k = { b: 0, o: 0 };
+    (ss.items || []).forEach(function (it) { by[it.alias] = it; });
+    return st.map(function (s) {
+      var it = by[s.alias] || {};
+      return { s: s, y: it.y || [], prev: isNum(it.prev) ? it.prev : s.prev, bold: !!(s.basket || s.kind === 'fut'), col: scCol(s, k) };
+    });
+  }
+  function scVal(r, v) { return !isNum(v) ? null : SC.mode === 'bp' ? (isNum(r.prev) ? (v - r.prev) * 100 : null) : v; }
+  function scLine(r) { return r.bold ? cssv(r.col) : WBChart.alpha(r.col, 0.42); }
+  function boStrip(d) {   // 범례 칩(지금 값 · 전일 대비 = 엔진 strip) + 차트(엔진 strip_series) — 칩을 누르면 그 선 숨김/보임
+    SC.d = d;
+    var rs = scItems(d), defs = (d && d.defs) || {};
+    $('boStrip').innerHTML = (!rs.length ? '<span class="wb-muted">띠 종목 없음</span>' : rs.map(function (r) {
+      var s = r.s, fut = s.kind === 'fut', off = !!SC.hide[s.alias];
       var tip = (s.nick || s.label || '') + ' · 전일 민평 ' + fy(s.prev) + ' → 지금 ' + fy(s.y) + (s.src ? ' · 출처 ' + s.src : '') + (s.t ? ' · 호가 ' + s.t : '') +
-        ((fut && isNum(s.px)) ? ' · 선물 ' + fp(s.prev_px) + ' → ' + fp(s.px) : '') + (isNum(s.rem) ? ' · 잔존 ' + s.rem + '년' : '');
-      return '<div class="otc-st-cell' + (s.basket ? ' is-bk' : '') + (fut ? ' is-fut' : '') + '" title="' + esc(tip) + '">' +
-        '<div class="otc-st-lab">' + esc(s.label || '') + ((s.alias && s.alias !== s.label) ? ' <b class="mono">' + esc(s.alias) + '</b>' : '') + '</div>' +
-        '<div class="otc-st-val ' + sgn(s.d_bp) + '">' + (isNum(s.d_bp) ? fbp(s.d_bp) + '<small>bp</small>' : '–') + '</div>' +
-        '<div class="otc-st-sub">' + fy(s.y) + ((fut && isNum(s.d_tick)) ? ' · <span class="' + sgn(s.d_tick) + '">' + fjn(s.d_tick, 0) + '틱</span>' : '') + '</div></div>';
-    }).join('') + '<span class="otc-st-help">' + help((defs.strip || '만기순 금리 변동 = 지금 금리 − 전일 민평(bp)') + '\n왼쪽 → 오른쪽 = 만기순 · 노랑 테두리 = 3선 바스켓 종목 · 점선 테두리 = 3선 선물\n칸에 마우스를 올리면 전일 민평 · 출처 · 호가 시각') + '</span>';
+        ((fut && isNum(s.px)) ? ' · 선물 ' + fp(s.prev_px) + ' → ' + fp(s.px) : '') + (isNum(s.rem) ? ' · 잔존 ' + s.rem + '년' : '') + ' — 누르면 선 숨김/보임';
+      return '<button type="button" class="otc-sc-chip' + (r.bold ? ' is-bold' : '') + (s.basket ? ' is-bk' : '') + (fut ? ' is-fut' : '') + (off ? ' is-off' : '') + '" data-sc="' + esc(s.alias) + '" aria-pressed="' + (off ? 'false' : 'true') + '" title="' + esc(tip) + '">' +
+        '<i style="background:' + scLine(r) + '"></i>' +
+        '<span class="lab">' + esc(s.label || '') + ((s.alias && s.alias !== s.label) ? ' <b class="mono">' + esc(s.alias) + '</b>' : '') + '</span>' +
+        '<span class="v ' + sgn(s.d_bp) + '">' + (isNum(s.d_bp) ? fbp(s.d_bp) + '<small>bp</small>' : '–') + '</span>' +
+        '<span class="y">' + fy(s.y) + ((fut && isNum(s.d_tick)) ? ' <span class="' + sgn(s.d_tick) + '">' + fjn(s.d_tick, 0) + '틱</span>' : '') + '</span></button>';
+    }).join('')) +
+      '<span class="otc-sc-end"><span class="wb-seg otc-sc-mode" role="group" aria-label="세로축"><button type="button" data-scm="y" aria-pressed="' + (SC.mode === 'y') + '"' + (SC.mode === 'y' ? ' class="is-active"' : '') + '>금리</button>' +
+      '<button type="button" data-scm="bp" aria-pressed="' + (SC.mode === 'bp') + '"' + (SC.mode === 'bp' ? ' class="is-active"' : '') + '>전일 대비</button></span>' +
+      '<span class="otc-st-help">' + help((defs.strip || '만기순 금리 변동 = 지금 금리 − 전일 민평(bp)') + '\n차트 = 오늘 09:05~16:05 고정 · 30초 칸(그 시각까지 마지막으로 본 값) · 선은 지금 시각까지만 자란다\n굵은 선 = 3선 바스켓 종목과 3선(선물 가격 → 표준물 금리) · 흐린 선 = 2년·5년 지표\n지표물 = 장내 현재가(체결 전엔 장외 중간) · 비지표 = 장외 사자·팔자 중간\n칩 숫자 = 지금 값(엔진 strip) · 칩을 누르면 그 선 숨김/보임') + '</span></span>';
+    scBind();
+    scDraw();
+  }
+  function scBind() {
+    if (SC.bound) return; SC.bound = true;
+    $('boStrip').addEventListener('click', function (e) {
+      var m = e.target.closest('[data-scm]');
+      if (m) { SC.mode = m.getAttribute('data-scm'); try { localStorage.setItem('otc.sc.mode', SC.mode); } catch (er) { /* 저장 불가 */ } if (SC.d) boStrip(SC.d); return; }
+      var c = e.target.closest('[data-sc]'); if (!c) return;
+      var a = c.getAttribute('data-sc'); SC.hide[a] = !SC.hide[a]; if (SC.d) boStrip(SC.d);
+    });
+    var cv = $('scCv');
+    var mv = function (e) { var r = cv.getBoundingClientRect(); SC.hover = { x: e.clientX - r.left, y: e.clientY - r.top }; scDraw(); };
+    cv.addEventListener('pointermove', mv);
+    cv.addEventListener('pointerdown', mv);
+    cv.addEventListener('pointerleave', function () { SC.hover = null; scDraw(); });
+    if (window.ResizeObserver) new ResizeObserver(function () { scDraw(); }).observe(cv.parentNode);   // 창 · 서랍 · 사이드바 → 폭 바뀌면 다시
+    else window.addEventListener('resize', function () { scDraw(); }, { passive: true });
+    doc.addEventListener('wb-themechange', function () { if (SC.d) boStrip(SC.d); });   // 라이트/다크 → 칩 색 표식 · 차트 모두 토큰 색 다시 읽어 그림
+  }
+  function scHM(sec) { var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m; }
+  function scHMS(sec) { var s = sec % 60; return scHM(sec) + ':' + (s < 10 ? '0' : '') + s; }
+  function scDraw() {
+    var cv = $('scCv'), tipEl = $('scTip'), d = SC.d;
+    if (!cv || !d || !window.WBChart) return;
+    var dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    if (!w || !h) return;
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    var ctx = cv.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    var ss = d.strip_series, ok = !!(ss && !ss.err && Array.isArray(ss.items));
+    var t0 = ok && isNum(ss.t0) ? ss.t0 : 32700, t1 = ok && isNum(ss.t1) ? ss.t1 : 57900, st = ok && isNum(ss.step) ? ss.step : 30, n = ok && isNum(ss.n) ? ss.n : 0;
+    var rs = ok ? scItems(d).filter(function (r) { return !SC.hide[r.s.alias]; }) : [];
+    var bp = SC.mode === 'bp', L = 50, R = 12, T = 10, B = 22, pw = w - L - R, ph = h - T - B;
+    var lo = Infinity, hi = -Infinity;
+    rs.forEach(function (r) { for (var i = 0; i < n; i++) { var v = scVal(r, r.y[i]); if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v; } } });
+    ctx.font = '11px ' + (cssv('--wb-font') || 'sans-serif'); ctx.textBaseline = 'middle';
+    if (!(hi >= lo)) {   // 그릴 값 없음 — 이유를 그대로(가짜 선 없음)
+      ctx.fillStyle = cssv('--wb-muted'); ctx.textAlign = 'center';
+      ctx.fillText(!ss ? '차트 계열 없음 — 엔진 응답에 strip_series 가 없다' : ss.err ? '차트 계산 실패 — ' + ss.err : !n ? '09:05 전 — 장 시작 뒤 그린다' : rs.length ? '오늘 값 없음' : '보이는 선 없음 — 칩을 눌러 켠다', w / 2, h / 2);
+      tipEl.hidden = true; return;
+    }
+    var minSpan = bp ? 2 : 0.02;   // 최소 세로 폭 2bp(평평한 날 잡음 확대 방지)
+    if (hi - lo < minSpan) { var c = (hi + lo) / 2; lo = c - minSpan / 2; hi = c + minSpan / 2; }
+    var pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+    var X = function (sec) { return L + (sec - t0) / (t1 - t0) * pw; }, Y = function (v) { return T + (hi - v) / (hi - lo) * ph; };
+    // 가로 눈금 — bp 기준 0.5/1/2/5/10/20 중 7칸 이하
+    var spanBp = (hi - lo) * (bp ? 1 : 100), stepBp = [0.5, 1, 2, 5, 10, 20, 50].filter(function (q) { return spanBp / q <= Math.max(3, Math.min(7, ph / 28)); })[0] || 50, step = bp ? stepBp : stepBp / 100;
+    ctx.lineWidth = 1; ctx.fillStyle = cssv('--wb-muted'); ctx.textAlign = 'right';
+    for (var gi = Math.ceil(lo / step - 1e-9); gi * step <= hi + 1e-12; gi++) {
+      var g = gi * step, yy = Math.round(Y(g)) + 0.5;
+      ctx.strokeStyle = (bp && gi === 0) ? cssv('--wb-rule-strong') : cssv('--wb-rule');
+      ctx.beginPath(); ctx.moveTo(L, yy); ctx.lineTo(L + pw, yy); ctx.stroke();
+      ctx.fillText(bp ? fbp(g, stepBp < 1 ? 1 : 0) : g.toFixed(stepBp < 1 ? 4 : 3), L - 6, yy);
+    }
+    // 세로 눈금 — 09:05 · 매시 정각 · 16:05(겹치는 라벨은 건너뜀 · 좁으면 2시간 간격)
+    var hrStep = pw / 7 < 46 ? 2 : 1, xt = [{ s: t0, a: 'left' }];
+    for (var hh = 10; hh <= 16; hh += hrStep) xt.push({ s: hh * 3600, a: 'center', g: true });
+    xt.push({ s: t1, a: 'right' });
+    var used = [];
+    ctx.textBaseline = 'middle';
+    xt.forEach(function (o, i) {
+      var xx = Math.round(X(o.s)) + 0.5, lab = scHM(o.s), tw = ctx.measureText(lab).width;
+      if (o.g) { ctx.strokeStyle = cssv('--wb-rule'); ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(xx, T); ctx.lineTo(xx, T + ph); ctx.stroke(); ctx.setLineDash([]); }
+      var lx = o.a === 'left' ? L : o.a === 'right' ? L + pw - tw : xx - tw / 2;
+      if (o.a === 'center' && (lx + tw + 6 > L + pw - ctx.measureText(scHM(t1)).width)) return;   // 16:00 ↔ 16:05 처럼 끝 라벨과 겹치면 생략
+      if (used.some(function (u) { return lx < u[1] + 6 && lx + tw + 6 > u[0]; })) return;
+      used.push([lx, lx + tw]);
+      ctx.textAlign = 'left'; ctx.fillStyle = cssv('--wb-muted'); ctx.fillText(lab, lx, T + ph + 12);
+    });
+    // 지금 시각 — 선 끝 세로 점선(흐리게)
+    if (n > 0 && n - 1 < (t1 - t0) / st) { var nx = Math.round(X(t0 + (n - 1) * st)) + 0.5; ctx.strokeStyle = cssv('--wb-rule-strong'); ctx.setLineDash([1, 3]); ctx.beginPath(); ctx.moveTo(nx, T); ctx.lineTo(nx, T + ph); ctx.stroke(); ctx.setLineDash([]); }
+    // 선 — 흐린 것 먼저, 굵은 것 위에
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    rs.slice().sort(function (a, b) { return (a.bold ? 1 : 0) - (b.bold ? 1 : 0); }).forEach(function (r) {
+      ctx.strokeStyle = scLine(r); ctx.lineWidth = r.bold ? 2.4 : 1.2;
+      ctx.beginPath(); var on = false, lx = null, ly = null;
+      for (var i = 0; i < n; i++) {
+        var v = scVal(r, r.y[i]); if (v == null) { on = false; continue; }
+        var x = X(t0 + i * st), y = Y(v);
+        if (!on) { ctx.moveTo(x, y); on = true; } else { ctx.lineTo(x, y); }
+        lx = x; ly = y;
+      }
+      ctx.stroke();
+      if (lx != null) { ctx.beginPath(); ctx.arc(lx, ly, r.bold ? 3 : 2, 0, Math.PI * 2); ctx.fillStyle = scLine(r); ctx.fill(); }
+    });
+    // 가리킨 시각 — 세로선 + 값
+    var hv = SC.hover;
+    if (!hv || hv.x < L || hv.x > L + pw || !n) { tipEl.hidden = true; return; }
+    var idx = Math.round((hv.x - L) / pw * (t1 - t0) / st); if (idx < 0) idx = 0; if (idx > n - 1) idx = n - 1;
+    var hx = Math.round(X(t0 + idx * st)) + 0.5;
+    ctx.strokeStyle = cssv('--wb-mark') || cssv('--wb-muted'); ctx.lineWidth = 1; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(hx, T); ctx.lineTo(hx, T + ph); ctx.stroke(); ctx.setLineDash([]);
+    var rows = [];
+    rs.forEach(function (r) {
+      var v = r.y[idx]; if (!isNum(v)) { rows.push('<div><i style="background:' + scLine(r) + '"></i>' + esc(r.s.alias) + ' <span class="wb-muted">값 없음</span></div>'); return; }
+      ctx.beginPath(); ctx.arc(hx, Y(scVal(r, v)), r.bold ? 3.4 : 2.6, 0, Math.PI * 2); ctx.fillStyle = r.bold ? cssv(r.col) : WBChart.alpha(r.col, 0.7); ctx.fill();
+      var db = isNum(r.prev) ? (v - r.prev) * 100 : null;
+      rows.push('<div' + (r.bold ? ' class="b"' : '') + '><i style="background:' + scLine(r) + '"></i>' + esc(r.s.alias) + ' <span class="mono">' + fy(v) + '</span> <span class="mono ' + sgn(db) + '">' + (db == null ? '' : fbp(db) + 'bp') + '</span></div>');
+    });
+    tipEl.innerHTML = '<div class="t">' + scHMS(t0 + idx * st) + '</div>' + rows.join('');
+    tipEl.hidden = false;
+    var tw2 = tipEl.offsetWidth, left = hx + 12; if (left + tw2 > w) left = hx - 12 - tw2;
+    tipEl.style.left = Math.max(0, left) + 'px'; tipEl.style.top = T + 'px';
   }
   function rbFoldSync() {
     $('rbBody').hidden = !RB.open;
