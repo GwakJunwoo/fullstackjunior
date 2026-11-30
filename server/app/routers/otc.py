@@ -212,11 +212,11 @@ def otc_pnl(request: Request):
 
 @router.post("/pnl/add", dependencies=[Depends(_pw)])
 def otc_pnl_add(request: Request, body: dict | None = Body(default=None)):
-    """포지션 등록 — api.pnl_add(kind, alias, side, qty, entry, date, note) 그대로. 본문 {"kind":"bond"|"fut","alias":"26-3","side":1|-1,"qty":110,"entry":3.72,"date"?,"note"?}.
-    종목 존재·범위·숫자 검증은 엔진이 ok:false + why 로(라우터 검증·보정 0). 쓰기 = 이 PC 의 otcdesk/_cache/positions.json."""
+    """포지션 등록 — api.pnl_add(kind, alias, side, qty, entry, date, note, group) 그대로. 본문 {"kind":"bond"|"fut","alias":"26-3","side":1|-1,"qty":110,"entry":3.72,"date"?,"note"?,"group"?}.
+    group = 그룹 id(선택 · 사용자 2026-11-30 · 없으면 미할당). 종목 존재·범위·숫자·그룹 존재 검증은 엔진이 ok:false + why 로(라우터 검증·보정 0). 쓰기 = 이 PC 의 otcdesk/_cache/positions.json."""
     b = body or {}
     return _send(request, _api().pnl_add, kind=b.get("kind"), alias=b.get("alias"), side=b.get("side"), qty=b.get("qty"),
-                 entry=b.get("entry"), date=b.get("date"), note=b.get("note"))
+                 entry=b.get("entry"), date=b.get("date"), note=b.get("note"), group=b.get("group"))
 
 
 @router.post("/pnl/del", dependencies=[Depends(_pw)])
@@ -225,9 +225,31 @@ def otc_pnl_del(request: Request, body: dict | None = Body(default=None)):
     return _send(request, _api().pnl_del, id=(body or {}).get("id"))
 
 
+@router.post("/pnl/group", dependencies=[Depends(_pw)])
+def otc_pnl_group(request: Request, body: dict | None = Body(default=None)):
+    """그룹 만들기 · 이름 바꾸기(사용자 2026-11-30) — api.pnl_group_save(name, id) 그대로. 본문 {"name":"그룹1","id"?: n}(id 없으면 새 그룹).
+    빈 이름·같은 이름·30자 초과·없는 id 는 엔진이 ok:false + why 로(라우터 검증·보정 0) · 성공 = live 동봉."""
+    b = body or {}
+    return _send(request, _api().pnl_group_save, name=b.get("name"), id=b.get("id"))
+
+
+@router.post("/pnl/group/del", dependencies=[Depends(_pw)])
+def otc_pnl_group_del(request: Request, body: dict | None = Body(default=None)):
+    """그룹 지우기 — api.pnl_group_del(id) 그대로. 본문 {"id": n} · 그 그룹 줄들은 엔진이 미할당으로(포지션은 그대로)."""
+    return _send(request, _api().pnl_group_del, id=(body or {}).get("id"))
+
+
+@router.post("/pnl/assign", dependencies=[Depends(_pw)])
+def otc_pnl_assign(request: Request, body: dict | None = Body(default=None)):
+    """포지션 줄 → 그룹 — api.pnl_assign(id, group) 그대로. 본문 {"id": n 또는 [n…], "group": gid|null}.
+    group 이 null/'' 이면 _send 가 인자를 빼서 엔진 기본값(None = 미할당) · 0 도 엔진이 미할당으로 · 검증은 엔진 ok:false + why."""
+    b = body or {}
+    return _send(request, _api().pnl_assign, id=b.get("id"), group=b.get("group"))
+
+
 @router.post("/basis/keyin")
 def otc_basis_keyin(request: Request, body: dict | None = Body(default=None)):
-    """3선 선물 가격 키인(사용자 2026-11-05) — api.rt_basis_keyin(price) 그대로. 쓰기 경로는 이것과 /pnl/add · /pnl/del(내 포지션) 뿐.
+    """3선 선물 가격 키인(사용자 2026-11-05) — api.rt_basis_keyin(price) 그대로. 쓰기 경로는 이것과 /pnl/add · /pnl/del · /pnl/group · /pnl/group/del · /pnl/assign(내 포지션) 뿐.
     본문 {"price": number|null} · null/생략 = 해제(_send 가 None 인자를 빼고 부르므로 엔진 기본값 = 해제).
     허용 시각(15:45 이후)·범위·숫자 여부는 엔진이 판정해 ok:false + why 로 답한다 — 라우터 검증·보정 0."""
     return _send(request, _api().rt_basis_keyin, price=(body or {}).get("price"))

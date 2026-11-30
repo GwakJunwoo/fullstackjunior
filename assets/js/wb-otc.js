@@ -2230,9 +2230,10 @@
   var PN_MS = 5000, PN_PW_SS = 'otc.pnl.pw', PN_LS = 'otc.pnl.ui';
   var PN = S.pnl = { kind: 'bond', fut: '3선', side: 1, data: null, err: '', busy: false, timer: 0, timerWin: null, seq: 0, minSeq: 0, wBusy: false, msg: null, helpTxt: '', pwBusy: false, locked: true,
     open: true, chartOpen: true, hasChart: false, chartHelpTxt: '', edge: null, ax: null,
-    mini: false, mx: null, my: null, mh: null, pip: null, ph: null, pipBusy: false, pipErr: '', miniInit: false };   // (0d) 미니 창: mini = 페이지 안 창 열림 · mx/my = 위치 · mh/ph = 페이지/PiP 호스트 · pip = PiP 창
-  (function () { try { var o = JSON.parse(localStorage.getItem(PN_LS) || 'null'); if (o) { if (o.open === false) PN.open = false; if (o.chartOpen === false) PN.chartOpen = false; if (o.mini === true) PN.mini = true; if (isNum(o.mx)) PN.mx = o.mx; if (isNum(o.my)) PN.my = o.my; } } catch (e) { /* noop */ } })();
-  function pnSave() { try { localStorage.setItem(PN_LS, JSON.stringify({ open: PN.open, chartOpen: PN.chartOpen, mini: !!PN.mini, mx: PN.mx, my: PN.my })); } catch (e) { /* noop */ } }
+    mini: false, mx: null, my: null, mh: null, pip: null, ph: null, pipBusy: false, pipErr: '', miniInit: false,
+    gFold: {}, cHide: {}, sel: {}, gEdit: null, gmsg: null, gSig: '' };   // 그룹(사용자 2026-11-30): gFold = 접힌 그룹(키 'g'+id · 미할당 'u') · cHide = 차트에서 숨긴 선 · sel = 여러 줄 넣기 선택 · gEdit = 이름 바꾸는 그룹 id   // (0d) 미니 창: mini = 페이지 안 창 열림 · mx/my = 위치 · mh/ph = 페이지/PiP 호스트 · pip = PiP 창
+  (function () { try { var o = JSON.parse(localStorage.getItem(PN_LS) || 'null'); if (o) { if (o.open === false) PN.open = false; if (o.chartOpen === false) PN.chartOpen = false; if (o.mini === true) PN.mini = true; if (isNum(o.mx)) PN.mx = o.mx; if (isNum(o.my)) PN.my = o.my; if (o.gfold && typeof o.gfold === 'object') PN.gFold = o.gfold; if (o.chide && typeof o.chide === 'object') PN.cHide = o.chide; } } catch (e) { /* noop */ } })();
+  function pnSave() { try { localStorage.setItem(PN_LS, JSON.stringify({ open: PN.open, chartOpen: PN.chartOpen, mini: !!PN.mini, mx: PN.mx, my: PN.my, gfold: PN.gFold, chide: PN.cHide })); } catch (e) { /* noop */ } }
   function pnPw() { try { return sessionStorage.getItem(PN_PW_SS) || ''; } catch (e) { return PN.memPw || ''; } }
   function pnPwSet(v) { try { if (v) sessionStorage.setItem(PN_PW_SS, v); else sessionStorage.removeItem(PN_PW_SS); } catch (e) { /* 저장 불가 — 이 화면 동안만 */ } PN.memPw = v || ''; }
   function pnHdr() { return { 'X-OTC-PW': pnPw() }; }
@@ -2315,7 +2316,8 @@
     $('pnQty').placeholder = fut ? '예: 10' : '예: 100';
     $('pnEntry').placeholder = '선택';
     $('pnAdd').disabled = PN.wBusy;
-    Array.prototype.forEach.call($('pnTbl').querySelectorAll('button[data-pndel]'), function (b) { b.disabled = PN.wBusy; });   // 등록/삭제 응답(live)으로 그린 표는 wBusy 중에 그려지므로 끝나면 × 를 다시 켠다
+    Array.prototype.forEach.call($('pnBody').querySelectorAll('button[data-pndel], [data-pnw]'), function (b) { b.disabled = PN.wBusy; });   // 등록/삭제/그룹 응답(live)으로 그린 표는 wBusy 중에 그려지므로 끝나면 × · 그룹 칸을 다시 켠다
+    pnGBarSync();
   }
   function pnMsgSync() {
     var m = $('pnMsg');
@@ -2334,12 +2336,14 @@
     var date = String($('pnDate').value || '').trim(), note = String($('pnNote').value || '').trim();
     if (date) body.date = date;
     if (note) body.note = note;
+    var grp = String($('pnGroup').value || '');   // 그룹(선택 · 사용자 2026-11-30) — 비우면 본문에서 뺌(엔진 None = 미할당)
+    if (grp) body.group = Number(grp);
     PN.wBusy = true; PN.msg = null; pnFormSync(); pnMsgSync();
     xpost('/otc/pnl/add', body, pnHdr()).then(function (r) {
       if (r && r.ok) {   // 등록됨 — 입력 비우고(종류·방향·선물 종류는 그대로) 응답 live 로 바로 그림
         ['pnAlias', 'pnQty', 'pnEntry', 'pnDate', 'pnNote'].forEach(function (id) { $(id).value = ''; });   // 날짜도 비움(기본값 없음 — 남은 날짜가 다음 등록에 몰래 붙지 않게)
         var p = r.position || {};
-        PN.msg = { err: false, text: '등록 ' + (p.alias || alias) + ' ' + (p.side === -1 || PN.side === -1 ? '매도' : '매수') + ' ' + fq(isNum(p.qty) ? p.qty : Number(qty)) + (fut ? '계약' : '억') + (p.id != null ? ' (#' + p.id + ')' : '') };
+        PN.msg = { err: false, text: '등록 ' + (p.alias || alias) + ' ' + (p.side === -1 || PN.side === -1 ? '매도' : '매수') + ' ' + fq(isNum(p.qty) ? p.qty : Number(qty)) + (fut ? '계약' : '억') + (p.id != null ? ' (#' + p.id + ')' : '') + (grp ? ' → ' + pnGName(Number(grp)) : '') };   // 그룹 select 는 그대로(같은 그룹에 이어 등록)
         if (r.live) { PN.minSeq = PN.seq + 1; pnApply(r.live); } else pnFetch(true);
       } else PN.msg = { err: true, text: (r && r.why) || '엔진이 받지 않음(사유 없음)' };   // 거절이면 친 값은 칸에 남겨 둔다(고쳐서 다시)
     }).catch(function (e) {
@@ -2369,12 +2373,13 @@
     var prevLab = fut ? '전일 종가' : '전일 민평', prevTx = isNum(r.prev) ? fx(r.prev) + (r.prev_date ? ' (' + r.prev_date + ')' : '') : '–';   // 엔진 prev · prev_date 그대로
     var hasEntry = isNum(r.entry);   // 진입값 선택(사용자 2026-11-11) — 없으면 진입·총 변동·총 손익 열은 '–'
     var sub = [r.nick, isNum(r.rem) ? '잔존 ' + r.rem + '년' : ''].filter(Boolean).join(' · ');
-    var head = '<td class="lt otc-pn-al" title="' + esc([r.name, r.mat ? '만기 ' + r.mat : '', isNum(r.coupon) ? '표면 ' + r.coupon : '', prevLab + ' ' + prevTx, r.added ? '등록 ' + r.added : ''].filter(Boolean).join(' · ')) + '"><b>' + esc(r.alias) + '</b>' + (sub ? '<span class="otc-sub">' + esc(sub) + '</span>' : '') + '</td>' +
+    var ck = '<td class="ck"><input type="checkbox" data-pnck="' + esc(r.id) + '"' + (PN.sel[r.id] ? ' checked' : '') + ' title="여러 줄 한 번에 그룹에 넣기 — 고른 뒤 위 그룹 바에서" aria-label="줄 선택"></td>';
+    var head = ck + '<td class="lt otc-pn-al" title="' + esc([r.name, r.mat ? '만기 ' + r.mat : '', isNum(r.coupon) ? '표면 ' + r.coupon : '', prevLab + ' ' + prevTx, r.added ? '등록 ' + r.added : ''].filter(Boolean).join(' · ')) + '"><b>' + esc(r.alias) + '</b>' + (sub ? '<span class="otc-sub">' + esc(sub) + '</span>' : '') + '</td>' +
       '<td class="' + sideCl + '">' + sideTx + '</td>' +
       '<td class="num">' + fq(r.qty) + '<small class="wb-muted"> ' + esc(unit) + '</small></td>';
     var entryTd = '<td class="num tot tot-l" title="' + esc(hasEntry ? '진입(' + (r.entry_unit || (fut ? '가격' : '%')) + ') ' + fx(r.entry) + (r.date ? ' · ' + r.date : ' · 날짜 없음') : '진입값 없음 — 당일 손익만(총 손익 없음)') + '">' +
       (hasEntry ? fx(r.entry) + (r.date ? '<span class="otc-sub">' + esc(r.date) + '</span>' : '') : '–') + '</td>';
-    var tail = '<td class="note lt" title="' + esc(r.note || '') + '">' + esc(r.note || '') + '</td>' +
+    var tail = '<td class="note lt" title="' + esc(r.note || '') + '">' + esc(r.note || '') + '</td>' + '<td>' + pnGSelect(r) + '</td>' +
       '<td><button type="button" class="wb-btn wb-btn--icon otc-pn-x" data-pndel="' + esc(r.id) + '" title="삭제(바로 · 확인 없음)" aria-label="삭제"' + (PN.wBusy ? ' disabled' : '') + '>×</button></td>';
     if (r.err || !r.mark) return '<tr class="is-err" data-pnid="' + esc(r.id) + '">' + head + '<td class="err lt" colspan="4">평가 실패 — ' + esc(r.err || '지금 값 없음') + '</td>' + entryTd + '<td class="num tot">–</td><td class="num tot">–</td><td class="num tot">–</td><td class="num">–</td>' + tail + '</tr>';
     var chg = fut ? r.chg_tick : r.chg_bp, chgL = fut ? r.chg_liq_tick : r.chg_liq_bp;                       // 당일(전일 종가 대비) — 엔진 값
@@ -2412,14 +2417,17 @@
     var rows = d.positions || [], tot = d.total || {};
     var nEnt = isNum(tot.n_entry) ? tot.n_entry : null, nAll = isNum(tot.n) ? tot.n : rows.length;
     var entSub = nEnt != null ? '진입값 있는 ' + nEnt + ' / ' + nAll + '개' + (nEnt === 0 ? ' — 없음' : '') : '';   // 총 손익 = 진입값 있는 것만(엔진 n_entry)
-    if (!rows.length) $('pnTbl').innerHTML = '<div class="otc-empty" style="padding:var(--wb-s4)">등록된 포지션 없음 — 위에서 등록</div>';
+    pnGSum(d); pnGBarSync();
+    var ae = doc.activeElement, holdTbl = !!(ae && ae.tagName === 'SELECT' && $('pnTbl').contains(ae));   // 줄의 그룹 고르기가 열려 있으면 5초 갱신이 표를 갈아엎지 않게(다음 주기에)
+    if (holdTbl) { /* 표는 그대로 */ }
+    else if (!rows.length) $('pnTbl').innerHTML = '<div class="otc-empty" style="padding:var(--wb-s4)">등록된 포지션 없음 — 위에서 등록</div>';
     else $('pnTbl').innerHTML = '<table class="wb-table otc-t otc-pn-t"><thead><tr>' +
-      '<th class="lt">종목</th><th>방향</th><th class="num">수량</th><th class="num">지금 미드' + help(defs.mid ? defs.mid + (defs.src ? '\n' + defs.src : '') : '') + '</th><th class="num" title="전일 민평 · 전일 선물 종가 대비(미드 · 청산 기준 작게)">전일 대비</th>' +
+      '<th class="ck" title="여러 줄 한 번에 그룹에 넣기"></th><th class="lt">종목</th><th>방향</th><th class="num">수량</th><th class="num">지금 미드' + help(defs.mid ? defs.mid + (defs.src ? '\n' + defs.src : '') : '') + '</th><th class="num" title="전일 민평 · 전일 선물 종가 대비(미드 · 청산 기준 작게)">전일 대비</th>' +
       '<th class="num">당일 손익(청산)' + help(defs.pnl ? defs.pnl + (defs.liq ? '\n' + defs.liq : '') : '') + '</th><th class="num">당일 손익(미드)</th>' +
       '<th class="num tot" title="진입 금리/가격 · 날짜(선택 — 없으면 –)">진입</th><th class="num tot" title="진입 대비 변동(미드 · 청산 기준 작게) — 진입값 없으면 –">총 변동</th>' +
       '<th class="num tot">총 손익(청산)' + help(defs.tot) + '</th><th class="num tot">총 손익(미드)</th>' +
-      '<th class="num">DV01' + help(defs.dv01) + '</th><th class="lt">메모</th><th></th></tr></thead><tbody>' +
-      rows.map(pnRow).join('') + '</tbody></table>';
+      '<th class="num">DV01' + help(defs.dv01) + '</th><th class="lt">메모</th><th class="lt">그룹' + help(defs.grp) + '</th><th></th></tr></thead><tbody>' +
+      pnTbody(d) + '</tbody></table>';
     var tt = $('pnTot');
     if (!rows.length) { tt.hidden = true; tt.innerHTML = ''; }
     else {
@@ -2441,19 +2449,156 @@
     pnChart(d);
   }
   var PN_FOOT_TXT = '숫자는 엔진(otcdesk/pnl.py) 값 그대로 · 저장 = 서버(이 PC) positions.json';
+  // ── 그룹(사용자 2026-11-30: '줄마다 그룹1·그룹2·신규그룹 · 표 위에 그룹별 손익 토탈 · 이름 바꾸기 · 누르면 펼침 · 미할당은 맨 아래 · 차트에 그룹별 색')
+  //   묶음 = 엔진 groups(만든 순서) + ungrouped(맨 아래) 그대로 · 합계 = 엔진 total(웹에서 다시 더하지 않음) · 줄 순서 = 엔진 ids 순서
+  //   쓰기 = /otc/pnl/group(만들기 · 이름 바꾸기) · /group/del(그룹만 지움 · 줄은 미할당) · /assign(줄 하나/여럿) — 검증·거절 사유는 엔진 why 그대로 · 성공 응답 live 로 바로 그림
+  var PN_GCOLS = 6;
+  function pnGKey(id) { return id == null ? 'u' : 'g' + id; }
+  function pnGCol(i) { return i == null ? '--wb-muted' : '--wb-series-' + (1 + (i % PN_GCOLS)); }   // 그룹 = 계열색 1~6(만든 순서) · 미할당 = 회색
+  function pnGName(id) { var g = ((PN.data && PN.data.groups) || []).filter(function (x) { return x.id === id; })[0]; return g ? g.name : ('그룹 #' + id); }
+  function pnBlocks(d) {   // [{key, id, name, ids, total, ci, ung}] — 엔진 groups 순서 + 미할당 맨 아래
+    var out = ((d && d.groups) || []).map(function (g, i) { return { key: pnGKey(g.id), id: g.id, name: g.name, ids: g.ids || [], total: g.total || {}, ci: i, ung: false }; });
+    var u = d && d.ungrouped;
+    if (u) out.push({ key: 'u', id: null, name: u.name || '미할당', ids: u.ids || [], total: u.total || {}, ci: null, ung: true });
+    return out;
+  }
+  function pnGSelect(r) {   // 줄마다 그룹 고르기 — 고르면 바로 /otc/pnl/assign(엔진이 저장 · 응답 live 로 다시 그림)
+    var gl = (PN.data && PN.data.groups) || [], cur = r.group == null ? '' : String(r.group);
+    if (!gl.length) return '<span class="wb-muted" title="그룹 없음 — 위 그룹 바에서 + 그룹">–</span>';
+    return '<select class="wb-input otc-pn-gsel" data-pnasg="' + esc(r.id) + '" data-pnw aria-label="이 줄의 그룹"' + (PN.wBusy ? ' disabled' : '') + '>' +
+      '<option value=""' + (cur === '' ? ' selected' : '') + '>미할당</option>' +
+      gl.map(function (g) { return '<option value="' + esc(g.id) + '"' + (cur === String(g.id) ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select>';
+  }
+  function pnTbody(d) {   // 그룹이 없으면 예전처럼 평평한 줄 · 있으면 그룹 머리 줄(누르면 펼침/접힘) 아래 그 그룹 줄 · 미할당 맨 아래
+    var rows = d.positions || [], bl = pnBlocks(d);
+    if (!((d.groups || []).length)) return rows.map(pnRow).join('');
+    var by = {}, seen = {};
+    rows.forEach(function (r) { by[r.id] = r; });
+    var html = bl.map(function (b) {
+      if (b.ung && !b.ids.length) return '';
+      var open = !PN.gFold[b.key];
+      b.ids.forEach(function (id) { seen[id] = true; });
+      return '<tr class="otc-pn-gh' + (b.ung ? ' is-ung' : '') + '" data-pngk="' + b.key + '" aria-expanded="' + (open ? 'true' : 'false') + '" title="누르면 이 그룹 줄 ' + (open ? '접기' : '펼치기') + '"><td colspan="16">' +
+        '<span class="otc-pn-caret">' + (open ? '▾' : '▸') + '</span><i style="background:' + cssv(pnGCol(b.ci)) + '"></i><b>' + esc(b.name) + '</b> <span class="wb-muted">· ' + b.ids.length + '줄' + (b.ids.length ? '' : ' — 줄의 그룹 칸에서 넣기') + '</span></td></tr>' +
+        (open ? b.ids.map(function (id) { return by[id] ? pnRow(by[id]) : ''; }).join('') : '');
+    }).join('');
+    var rest = rows.filter(function (r) { return !seen[r.id]; });   // 엔진 묶음에 안 잡힌 줄(있으면 안 됨) — 숨기지 않고 맨 끝에 그대로
+    if (rest.length) html += '<tr class="otc-pn-gh is-ung"><td colspan="16"><b>묶음 밖</b> <span class="wb-muted">· ' + rest.length + '줄(엔진 groups/ungrouped 에 없음)</span></td></tr>' + rest.map(pnRow).join('');
+    return html;
+  }
+  function pnGSum(d) {   // 표 위 그룹 요약 — 엔진 groups[].total · ungrouped.total 그대로 · 누르면 그 그룹 펼침/접힘 · ✎ 이름 바꾸기 · × 지우기(확인)
+    var el = $('pnGrp'), gl = (d && d.groups) || [], defs = (d && d.defs) || {};
+    if (!gl.length) { el.hidden = true; el.innerHTML = ''; return; }
+    var bl = pnBlocks(d);
+    el.hidden = false;
+    el.innerHTML = '<table class="wb-table otc-t otc-pn-t"><thead><tr><th class="lt">그룹' + help(defs.grp) + '</th><th class="num">줄</th><th class="num">당일 손익(청산)</th><th class="num">당일 손익(미드)</th><th class="num tot">총 손익(청산)</th><th class="num tot">총 손익(미드)</th><th class="num">DV01</th><th></th></tr></thead><tbody>' +
+      bl.map(function (b) {
+        var t = b.total || {}, open = !PN.gFold[b.key];
+        var nTx = isNum(t.n) ? (isNum(t.n_ok) && t.n_ok < t.n ? t.n_ok + ' / ' + t.n : String(t.n)) : String(b.ids.length);
+        var entTip = isNum(t.n_entry) ? '진입값 있는 ' + t.n_entry + ' / ' + (isNum(t.n) ? t.n : b.ids.length) + '줄만' : '';
+        var act = b.ung ? '' : '<button type="button" class="wb-btn wb-btn--icon otc-pn-x" data-pngren="' + esc(b.id) + '" data-pnw title="이름 바꾸기" aria-label="이름 바꾸기"' + (PN.wBusy ? ' disabled' : '') + '>✎</button>' +
+          '<button type="button" class="wb-btn wb-btn--icon otc-pn-x" data-pngdel="' + esc(b.id) + '" data-pnw title="그룹 지우기 — 그 줄들은 미할당으로(포지션은 그대로)" aria-label="그룹 지우기"' + (PN.wBusy ? ' disabled' : '') + '>×</button>';
+        return '<tr data-pngk="' + b.key + '"' + (b.ung ? ' class="is-ung"' : '') + ' aria-expanded="' + (open ? 'true' : 'false') + '" title="누르면 아래 표에서 이 그룹 줄 ' + (open ? '접기' : '펼치기') + '">' +
+          '<td class="lt gn"><span class="otc-pn-caret">' + (open ? '▾' : '▸') + '</span><i style="background:' + cssv(pnGCol(b.ci)) + '"></i><b>' + esc(b.name) + '</b></td>' +
+          '<td class="num" title="' + esc(isNum(t.n_ok) && isNum(t.n) && t.n_ok < t.n ? '평가 ' + t.n_ok + ' / ' + t.n + '줄(실패 제외)' : '줄 수') + '">' + esc(nTx) + '</td>' +
+          '<td class="num pnl ' + sgn(t.pnl_liq) + '">' + won(t.pnl_liq) + '</td><td class="num ' + sgn(t.pnl_mid) + '">' + won(t.pnl_mid) + '</td>' +
+          '<td class="num tot pnl tot-l ' + sgn(t.pnl_tot_liq) + '" title="' + esc(entTip) + '">' + won(t.pnl_tot_liq) + '</td><td class="num tot ' + sgn(t.pnl_tot_mid) + '" title="' + esc(entTip) + '">' + won(t.pnl_tot_mid) + '</td>' +
+          '<td class="num">' + won(t.dv01) + '</td><td class="gact">' + act + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+  function pnGSig(gl) { return gl.map(function (g) { return g.id + ':' + g.name; }).join('|'); }
+  function pnGOpts(sel, gl) {   // 그룹 select 옵션 갈기(그룹 목록이 바뀔 때만 · 고른 값 유지 · 없어진 그룹이면 미할당)
+    var v = sel.value;
+    sel.innerHTML = '<option value="">미할당</option>' + gl.map(function (g) { return '<option value="' + esc(g.id) + '">' + esc(g.name) + '</option>'; }).join('');
+    sel.value = gl.some(function (g) { return String(g.id) === v; }) ? v : '';
+  }
+  function pnGBarSync() {   // 그룹 바(정적 마크업 · 5초 갱신이 입력을 지우지 않음): 만들기 ↔ 이름 바꾸기 모드 · 등록 폼/여러 줄 넣기 select 옵션 · 선택 줄 수
+    var d = PN.data, gl = (d && d.groups) || [], ids = {};
+    ((d && d.positions) || []).forEach(function (r) { ids[r.id] = true; });
+    var sig = pnGSig(gl);
+    if (sig !== PN.gSig) { PN.gSig = sig; pnGOpts($('pnGroup'), gl); pnGOpts($('pnGMoveTo'), gl); }
+    if (PN.gEdit != null && d && !gl.some(function (g) { return g.id === PN.gEdit; })) PN.gEdit = null;   // 이름 바꾸던 그룹이 지워짐
+    var ed = PN.gEdit != null;
+    $('pnGLab').textContent = ed ? '이름 바꾸기 — ' + pnGName(PN.gEdit) : '새 그룹';
+    $('pnGSave').textContent = ed ? '바꾸기' : '+ 그룹';
+    $('pnGCancel').hidden = !ed;
+    if (d) Object.keys(PN.sel).forEach(function (k) { if (!ids[k]) delete PN.sel[k]; });   // 지워진 줄은 선택에서 뺌
+    var n = Object.keys(PN.sel).length;
+    $('pnGMove').hidden = !n || !gl.length;
+    $('pnGMoveN').textContent = String(n);
+    $('pnGMoveGo').disabled = PN.wBusy || !n;
+    var m = $('pnGMsg');
+    m.textContent = PN.gmsg === 'busy' ? '보내는 중…' : (PN.gmsg && PN.gmsg.text ? PN.gmsg.text : (d && !gl.length ? '그룹 없음 — 이름을 넣고 + 그룹' : ''));
+    m.classList.toggle('is-err', !!(PN.gmsg && PN.gmsg.err));
+  }
+  function pnGPost(path, body, okText) {   // 그룹 쓰기 공통 — 엔진 ok:false + why 그대로 · 성공이면 응답 live 로 바로 그림(추가 GET 없음)
+    if (PN.wBusy) return Promise.resolve(false);
+    PN.wBusy = true; PN.gmsg = 'busy'; pnFormSync();
+    return xpost(path, body, pnHdr()).then(function (r) {
+      if (r && r.ok) { PN.gmsg = { err: false, text: typeof okText === 'function' ? okText(r) : okText }; if (r.live) { PN.minSeq = PN.seq + 1; pnApply(r.live); } else pnFetch(true); return true; }
+      PN.gmsg = { err: true, text: (r && r.why) || '엔진이 받지 않음(사유 없음)' }; return false;
+    }).catch(function (e) {
+      if (pwErr(e) || keyErr(e)) { PN.gmsg = null; return false; }
+      PN.gmsg = { err: true, text: '전송 실패 — ' + emsg(e) }; return false;
+    }).then(function (ok) { PN.wBusy = false; pnFormSync(); if (S.view === 'pnl' && PN.data) pnRender(); return ok; });
+  }
+  function pnGSubmit() {   // 만들기(id 없음) · 이름 바꾸기(gEdit) — 빈 이름·같은 이름·30자 초과는 엔진이 거절(why)
+    var nm = String($('pnGName').value || '').trim(), gid = PN.gEdit;
+    if (!nm) { PN.gmsg = { err: true, text: '그룹 이름을 넣으세요' }; pnGBarSync(); $('pnGName').focus(); return; }
+    var body = { name: nm }; if (gid != null) body.id = gid;
+    var old = gid != null ? pnGName(gid) : '';
+    pnGPost('/otc/pnl/group', body, function (r) { var g = r.group || {}; return gid != null ? '이름 바꿈 ' + old + ' → ' + (g.name || nm) : '그룹 만듦 ' + (g.name || nm) + ' — 줄의 그룹 칸이나 여러 줄 선택으로 넣기'; })
+      .then(function (ok) { if (ok) { $('pnGName').value = ''; PN.gEdit = null; pnGBarSync(); } });
+  }
+  function pnGDel(id) {
+    var nm = pnGName(id), b = pnBlocks(PN.data || {}).filter(function (x) { return x.id === id; })[0], n = b ? b.ids.length : 0;
+    if (!window.confirm('그룹 "' + nm + '" 을(를) 지울까요?\n그 그룹 ' + n + '줄은 미할당으로 갑니다(포지션은 그대로).')) return;
+    pnGPost('/otc/pnl/group/del', { id: id }, function (r) { return '그룹 지움 ' + nm + ((r.ungrouped || []).length ? ' — ' + r.ungrouped.length + '줄 미할당으로' : ''); });
+  }
+  function pnAssign(ids, gid) {
+    var to = gid == null ? '미할당' : pnGName(gid);
+    return pnGPost('/otc/pnl/assign', { id: ids, group: gid }, function (r) { return (r.ids || ids).map(function (i) { return '#' + i; }).join(' ') + ' → ' + to; });
+  }
+  function pnGToggle(key) { if (PN.gFold[key]) delete PN.gFold[key]; else PN.gFold[key] = true; pnSave(); if (PN.data) pnRender(); }
   function pnFoldSync() {   // 두 카드 접기(rbFold 문법) — 접으면 머리 줄에 당일 손익(청산) · 총 손익(청산) 작게(엔진 total 그대로 · 차트는 시계열 마지막 점)
     $('pnGridBody').hidden = !PN.open; $('pnChartBody').hidden = !PN.chartOpen;
     var b = $('pnFold'); b.textContent = PN.open ? '접기 ▴' : '펼치기 ▾'; b.setAttribute('aria-expanded', PN.open ? 'true' : 'false');
     var c = $('pnChartFold'); c.textContent = PN.chartOpen ? '접기 ▴' : '펼치기 ▾'; c.setAttribute('aria-expanded', PN.chartOpen ? 'true' : 'false');
     var d = PN.data, tot = (d && d.total) || {}, s = (d && d.series) || {}, t = s.t || [], n = t.length;
-    var mini = function (liq, tl, when) { return '당일 <b class="' + sgn(liq) + '">' + won(liq) + '</b> · 총 <b class="' + sgn(tl) + '">' + won(tl) + '</b><small>원</small>' + (when ? ' <span class="wb-muted">' + esc(when) + '</span>' : ''); };
-    $('pnMini').innerHTML = (!PN.open && d) ? mini(tot.pnl_liq, tot.pnl_tot_liq, d.t) : '';
-    $('pnChartMini').innerHTML = (!PN.chartOpen && d) ? (n ? mini((s.pnl_liq || [])[n - 1], (s.pnl_tot_liq || [])[n - 1], String(t[n - 1]).slice(0, 5)) : '<span class="wb-muted">오늘 기록 없음</span>') : '';
+    var mini = function (liq, tl, when, tag) { return '당일 <b class="' + sgn(liq) + '">' + won(liq) + '</b> · 총 <b class="' + sgn(tl) + '">' + won(tl) + '</b><small>원' + (tag ? ' · ' + tag : '') + '</small>' + (when ? ' <span class="wb-muted">' + esc(when) + '</span>' : ''); };
+    $('pnMini').innerHTML = (!PN.open && d) ? mini(tot.pnl_liq, tot.pnl_tot_liq, d.t, '청산') : '';   // 표 카드 = 청산(표 기준)
+    $('pnChartMini').innerHTML = (!PN.chartOpen && d) ? (n ? mini((s.pnl_mid || [])[n - 1], (s.pnl_tot_mid || [])[n - 1], String(t[n - 1]).slice(0, 5), '미드') : '<span class="wb-muted">오늘 기록 없음</span>') : '';   // 차트 카드 = 미드(차트 기준 · 사용자 2026-11-30)
   }
-  function pnChart(d) {   // 왼쪽 = 손익 실시간 차트: x = 엔진 series.t(HH:MM) · 당일 손익(청산) 굵게 · 당일 손익(미드) 가늘게 · 총 손익(청산) 점선(전부 null 이면 안 그림) · 0 선 · y = 원(큰 값은 만원 눈금 · 축 제목에 단위) · 범위 = 그려진 선에 맞춰 좁게(rbChart 방식)
+  function pnLines(d) {   // 차트 선 목록(칩과 같은 세트) — 북 전체 미드 · 총 손익 미드(있을 때) · 그룹별 미드(엔진 series.groups · 그룹이 있을 때만 · 미할당 = 회색)
+    var s = d.series || {}, tot = d.total || {}, gl = d.groups || [], ci = {}, out = [];
+    gl.forEach(function (g, i) { ci[g.id] = i; });
+    out.push({ key: 'book', label: '북 전체(미드)', data: s.pnl_mid || [], col: '--wb-ink', w: 2.4, now: tot.pnl_mid, bold: true, tip: '북 전체 당일 손익(미드) · 엔진 series.pnl_mid · 칩 숫자 = total.pnl_mid' });
+    var tm = s.pnl_tot_mid || [];
+    if (tm.some(isNum)) out.push({ key: 'tot', label: '총 손익(미드)', data: tm, col: '--wb-ink', w: 1.4, dash: [6, 4], a: 0.7, now: tot.pnl_tot_mid, tip: '북 전체 총 손익(미드 · 진입값 있는 포지션만) · 엔진 series.pnl_tot_mid · 칩 숫자 = total.pnl_tot_mid' });
+    if (gl.length) {
+      var now = {}; pnBlocks(d).forEach(function (b) { now[b.key] = b.total.pnl_mid; });
+      (s.groups || []).forEach(function (g, j) {
+        var ung = g.id == null, i = ung ? null : (ci[g.id] != null ? ci[g.id] : j), key = pnGKey(g.id), nm = g.name || (ung ? '미할당' : '그룹');
+        out.push({ key: key, gid: g.id, label: nm + '(미드)', name: nm, data: g.pnl_mid || [], col: pnGCol(i), w: ung ? 1.1 : 1.6, a: ung ? 0.6 : 1, now: now[key],
+          tip: (ung ? '미할당 줄 합' : '그룹 ' + nm + ' 줄 합') + '(미드 · ' + (isNum(g.n) ? g.n : '–') + '줄) · 엔진 series.groups · 지금 배정으로 더한 것(배정을 바꾸면 과거 구간도 바뀜) · 칩 숫자 = ' + (ung ? 'ungrouped' : 'groups[]') + '.total.pnl_mid' });
+      });
+    }
+    return out;
+  }
+  function pnLeg(d) {   // 칩 = 선 범례 + 지금 값(엔진 total 미드) · 누르면 그 선 숨김/보임(otc.pnl.ui 기억) · #scCard 칩 문법
+    var el = $('pnLeg'); if (!el) return;
+    el.innerHTML = pnLines(d).map(function (L) {
+      var off = !!PN.cHide[L.key], c = (L.a != null && L.a < 1) ? WBChart.alpha(L.col, L.a) : cssv(L.col);
+      var sw = L.dash ? 'height:2px;background:repeating-linear-gradient(90deg,' + c + ' 0 4px,transparent 4px 7px)' : 'background:' + c;
+      return '<button type="button" class="otc-sc-chip' + (L.bold ? ' is-bold' : '') + (off ? ' is-off' : '') + '" data-pnleg="' + esc(L.key) + '" aria-pressed="' + (off ? 'false' : 'true') + '" title="' + esc(L.tip + ' — 누르면 선 숨김/보임') + '">' +
+        '<i style="' + sw + '"></i><span class="lab">' + esc(L.name || L.label) + '</span><span class="v ' + sgn(L.now) + '">' + pnMiniWon(L.now) + '</span></button>';
+    }).join('');
+  }
+  function pnChart(d) {   // 왼쪽 = 손익 실시간 차트(사용자 2026-11-30 개편: 미드만 · 청산은 표에서만): x = 엔진 series.t(HH:MM) · 북 전체 당일 손익(미드) 굵게 · 그룹별 당일 손익(미드 · series.groups) 색 선 · 미할당 회색 · 총 손익(미드) 점선(전부 null 이면 안 그림) · 0 선 · y = 원(큰 값은 만원 눈금 · 축 제목에 단위) · 범위 = 그려진 선에 맞춰 좁게(rbChart 방식)
     var s = d.series || {}, rec = d.rec || {}, t = s.t || [], box = $('pnChartBox'), cap = $('pnChartCap'), meta = $('pnChartMeta');
     var hh = rec.hours || '08:55~16:10', sec = s.sec || rec.sec || 5;
-    var ch0 = '시계열 = 엔진 otcdesk/pnl.py 기록 스레드가 평일 ' + hh + ' 에 ' + sec + '초마다 적은 북 전체 손익(원 · 포지션이 있을 때만)\n포지션을 더하거나 지우면 그 시각부터 값이 뛴다(북 전체 손익이라 정상)\n굵은 선 = 당일 손익(청산) · 가는 선 = 당일 손익(미드) · 점선 = 총 손익(청산 · 진입값 있는 포지션만 · 없으면 안 그림) · 0 선은 범위 안일 때만\n' +
+    var ch0 = '시계열 = 엔진 otcdesk/pnl.py 기록 스레드가 평일 ' + hh + ' 에 ' + sec + '초마다 적은 북 전체 손익(원 · 포지션이 있을 때만)\n포지션을 더하거나 지우면 그 시각부터 값이 뛴다(북 전체 손익이라 정상)\n차트 = 전부 미드 기준(청산 기준 당일 손익은 표에서만 · 사용자 2026-11-30)\n굵은 선 = 북 전체 당일 손익(미드) · 색 선 = 그룹별 당일 손익(미드) · 회색 선 = 미할당 · 점선 = 북 전체 총 손익(미드 · 진입값 있는 포지션만 · 없으면 안 그림) · 0 선은 범위 안일 때만\n' +
+      '그룹 선 = 엔진 series.groups(pnl_mid) 그대로 — ' + ((d.defs && d.defs.grp) || '그룹 손익 = 그 그룹 줄들의 합') + '\n칩 숫자 = 지금 값(엔진 total · groups[].total 의 미드) · 칩을 누르면 그 선 숨김/보임(기억)\n' +
       '미니 창 = 페이지 안 떠 있는 작은 PnL 창(머리 줄을 잡고 옮김 · 어느 탭에서도 유지 · 열림·위치 기억) · 떠 있는 창 = 다른 창·프로그램 위에도(Chrome 116+ Document PiP · 이 장외 호가 탭이 열려 있는 동안만 — 탭을 닫거나 다른 주소로 가면 사라짐)\n' + PN_FOOT_TXT;
     if (ch0 !== PN.chartHelpTxt) { PN.chartHelpTxt = ch0; $('pnChartHelp').innerHTML = help(ch0); }
     var st = rec.err ? 'err' : (rec.running === false) ? 'warn' : rec.in_hours ? 'ok' : '';   // 기록 상태 점 = 엔진 rec 그대로
@@ -2461,6 +2606,7 @@
     meta.innerHTML = '<span class="otc-dot' + (st ? ' ' + st : '') + '" aria-hidden="true"></span> ' + (rec.err ? '기록 오류' : rec.running === false ? '기록 없음' : rec.in_hours ? '기록 중' + (rec.last ? ' ' + esc(rec.last) : '') : '기록 시간대 아님');
     var capTail = (rec.last ? ' · 마지막 기록 ' + esc(rec.last) : '') + (rec.in_hours ? '' : ' · 기록 시간대 아님(' + esc(hh) + ')') + (rec.running === false ? ' · 기록 스레드 꺼짐' : '') +
       (s.day && d.value_date && s.day !== d.value_date ? ' · <span class="is-err">기록 날 ' + esc(s.day) + ' ≠ 평가일 ' + esc(d.value_date) + '</span>' : '') + (rec.err ? ' · <span class="is-err">기록 오류 — ' + esc(rec.err) + '</span>' : '');
+    pnLeg(d);
     if (!t.length) {
       kill('pn'); PN.hasChart = false;
       box.innerHTML = '<div class="otc-pn-chart"><div class="otc-bo-ph">오늘 기록 없음 — 포지션이 있으면 ' + sec + '초마다 쌓임' + (rec.in_hours ? '' : '(기록 시간대 ' + esc(hh) + ')') + '</div></div>';
@@ -2469,9 +2615,12 @@
     }
     var labels = t.map(function (x) { return String(x).slice(0, 5); });
     var line = function (label, data, col, w, dash, a) { return { label: label, data: data || [], borderColor: tk(col, a == null ? 1 : a), backgroundColor: tk(col, a == null ? 1 : a), borderWidth: w, borderDash: dash || [], pointRadius: 0, pointHoverRadius: 4, spanGaps: false }; };
-    var ds = [line('당일 손익(청산)', s.pnl_liq, '--wb-ink', 2.4), line('당일 손익(미드)', s.pnl_mid, '--wb-muted', 1.1)];
-    var tl = s.pnl_tot_liq || [], hasTot = tl.some(isNum);   // 진입값 있는 포지션이 없으면 전부 null → 안 그림
-    if (hasTot) ds.push(line('총 손익(청산)', tl, '--wb-series-5', 1.6, [6, 4]));
+    var ls = pnLines(d), ds = [], g0 = -1;   // 선 = 칩 세트에서 숨기지 않은 것만(범위도 보이는 선 기준)
+    ls.forEach(function (L) {
+      if (L.gid !== undefined) { var k = L.data.findIndex(isNum); if (k >= 0 && (g0 < 0 || k < g0)) g0 = k; }
+      if (!PN.cHide[L.key]) ds.push(line(L.label, L.data, L.col, L.w, L.dash, L.a));
+    });
+    var hasTot = ls.some(function (L) { return L.key === 'tot'; }), hasG = ls.some(function (L) { return L.gid !== undefined; });
     // y 범위 = 그려진 선의 최소~최대 + 여백(범위의 15% · 최소 폭 2만원) — 0 선 때문에 넓히지 않는다(값 그대로 · 표현만) · 100만원 넘으면 만원 눈금(축 제목에 단위)
     var mn = Infinity, mx = -Infinity;
     ds.forEach(function (o) { o.data.forEach(function (v) { if (isNum(v)) { if (v < mn) mn = v; if (v > mx) mx = v; } }); });
@@ -2486,7 +2635,8 @@
     }
     if (ax.zero) { var z = line('0', t.map(function () { return 0; }), '--wb-rule-strong', 1); z.pnRef = true; z.pointHoverRadius = 0; ds.push(z); }
     PN.edge = (ax.zero || !isFinite(mn)) ? null : { up: 0 > ax.ymax, text: '0 ' + (0 > ax.ymax ? '↑' : '↓') };
-    cap.innerHTML = '기록 ' + sec + '초 · ' + esc(t[0]) + ' ~ ' + esc(t[t.length - 1]) + ' · ' + n0(t.length) + '점' + (hasTot ? '' : ' · 총 손익 선 없음(진입값 있는 포지션 없음)') + capTail;
+    cap.innerHTML = '기록 ' + sec + '초 · ' + esc(t[0]) + ' ~ ' + esc(t[t.length - 1]) + ' · ' + n0(t.length) + '점 · 미드 기준' + (hasTot ? '' : ' · 총 손익 선 없음(진입값 있는 포지션 없음)') +
+      (hasG ? (g0 > 0 ? ' · 그룹 선 = ' + esc(String(t[g0]).slice(0, 5)) + ' 부터(줄별 기록 시작 · 그 전 기록 없음)' : g0 < 0 ? ' · 그룹 선 = 아직 줄별 기록 없음' : '') : '') + (ds.length ? '' : ' · 보이는 선 없음 — 칩을 눌러 켠다') + capTail;
     PN.ax = ax;   // 눈금 포맷터는 갱신(update) 경로에서도 지금 단위를 봐야 하므로 PN.ax 로(첫 생성 때 클로저 고정 금지)
     var fmtY = function (v) { return (PN.ax && PN.ax.man) ? n0(Math.round(v / 1e4)) : n0(Math.round(v)); };
     var setAx = function (sc) { sc.y.min = ax.ymin; sc.y.max = ax.ymax; sc.y.title.text = ax.man ? '손익(만원)' : '손익(원)'; };
@@ -2497,11 +2647,11 @@
     var o = baseOpts({
       scales: { x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 10 } },
         y: { position: 'left', title: { display: true, text: '손익(원)' }, ticks: { includeBounds: false, maxTicksLimit: 9, callback: fmtY } } },
-      plugins: { legend: { display: true }, tooltip: { filter: function (it) { return !it.dataset.pnRef; },
+      plugins: { legend: { display: false }, tooltip: { filter: function (it) { return !it.dataset.pnRef && isNum(it.parsed.y); },
         callbacks: { label: function (it) { return it.dataset.label + ' ' + won(it.parsed.y) + '원'; } } } }
     });
     setAx(o.scales);
-    o.plugins.legend = Object.assign({}, LEG, { labels: Object.assign({}, LEG.labels, { filter: function (it, data) { return !data.datasets[it.datasetIndex].pnRef; } }) });
+    o.plugins.legend = { display: false };   // 범례 = 위 칩(#pnLeg · 누르면 숨김)
     mk('pn', $('pnChart'), { type: 'line', data: { labels: labels, datasets: ds }, options: o, plugins: [{ id: 'pnEdge', afterDatasetsDraw: function (c) {   // 0 이 범위 밖이면 축 가장자리에 작은 표시(rbEdge 문법)
       var e = PN.edge, ca = c.chartArea; if (!e || !ca) return;
       var ctx = c.ctx; ctx.save(); ctx.font = '600 10px ' + (cssv('--wb-font') || 'sans-serif'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = cssv('--wb-muted');
@@ -2536,7 +2686,7 @@
     h.built = true;
   }
   function pnMiniRender() { if (PN.mh && PN.mini) pnMiniHostRender(PN.mh); if (PN.ph && pnPipLive()) pnMiniHostRender(PN.ph); }
-  function pnMiniHostRender(h) {   // 머리 = 평가 시각 + 상태 점 · 줄 = 당일 손익(청산) 크게 + 미드 작게 + 총 손익(청산 · 진입값 있을 때만) · 아래 = 작은 차트(당일 손익(청산) 선 하나 · 0 선) · 한 줄 = 기록 시간대/오류
+  function pnMiniHostRender(h) {   // 머리 = 평가 시각 + 상태 점 · 줄 = 당일 손익(청산) 크게 + 미드 작게 + 총 손익(청산 · 진입값 있을 때만) · 아래 = 작은 차트(당일 손익(미드) 선 하나 · 0 선 · 2026-11-30 청산 → 미드) · 한 줄 = 기록 시간대/오류
     if (!h.built) pnMiniBuild(h);
     var meta = pnMiniQ(h, 'meta'), row = pnMiniQ(h, 'row'), box = pnMiniQ(h, 'box'), note = pnMiniQ(h, 'note');
     var d = PN.data, locked = !S.on || !pnPw() || PN.locked;
@@ -2555,7 +2705,7 @@
     note.textContent = PN.err ? '불러오기 실패 — ' + PN.err : rec.err ? '기록 오류 — ' + rec.err : rec.in_hours ? '' : '기록 시간대 아님(' + hh + ')';
     note.classList.toggle('is-err', !!(PN.err || rec.err));
     if (!t.length) { clear(); box.innerHTML = '<div class="otc-pnm-ph">오늘 기록 없음</div>'; return; }
-    pnMiniChart(h, box, t, s.pnl_liq || []);
+    pnMiniChart(h, box, t, s.pnl_mid || []);   // 미니 차트 = 미드(차트 기준 · 사용자 2026-11-30) · 큰 숫자는 그대로 청산(표 기준)
   }
   function pnMiniAx(vals) {   // y 범위 = 선의 최소~최대 + 15%(최소 폭 2만원) · 100만원 넘으면 만원 눈금(pnChart 와 같은 규칙 · 표현만)
     var mn = Infinity, mx = -Infinity;
@@ -2570,10 +2720,10 @@
     ax.zero = ax.ymin <= 0 && ax.ymax >= 0;
     return ax;
   }
-  function pnMiniChart(h, box, t, liq) {   // 당일 손익(청산) 선 하나 + 0 선(범위 안일 때 · 밖이면 가장자리 '0 ↑/↓') · 범례 없음 · 축 글자 9px · 5초 갱신 = update('none') · responsive 끔(PiP 문서 안에서도 같은 길)
+  function pnMiniChart(h, box, t, liq) {   // 당일 손익(미드 · 2026-11-30 청산 → 미드) 선 하나 + 0 선(범위 안일 때 · 밖이면 가장자리 '0 ↑/↓') · 범례 없음 · 축 글자 9px · 5초 갱신 = update('none') · responsive 끔(PiP 문서 안에서도 같은 길)
     var labels = t.map(function (v) { return String(v).slice(0, 5); });
     var ax = pnMiniAx(liq); h.ax = ax;
-    var ds = [{ label: '당일 손익(청산)', data: liq, borderColor: tk('--wb-ink', 1), backgroundColor: tk('--wb-ink', 1), borderWidth: 1.8, pointRadius: 0, pointHoverRadius: 3, spanGaps: false }];
+    var ds = [{ label: '당일 손익(미드)', data: liq, borderColor: tk('--wb-ink', 1), backgroundColor: tk('--wb-ink', 1), borderWidth: 1.8, pointRadius: 0, pointHoverRadius: 3, spanGaps: false }];
     if (ax.zero) ds.push({ label: '0', data: t.map(function () { return 0; }), borderColor: tk('--wb-rule-strong', 1), backgroundColor: tk('--wb-rule-strong', 1), borderWidth: 1, pointRadius: 0, pointHoverRadius: 0, pnRef: true });
     h.edge = (ax.zero || !ax.ok) ? null : { up: 0 > ax.ymax, text: '0 ' + (0 > ax.ymax ? '↑' : '↓') };
     var wrap = box.firstElementChild, cv = wrap && wrap.querySelector ? wrap.querySelector('canvas') : null, ch = S.charts[h.key];
@@ -3812,7 +3962,37 @@
     $('pnFut').addEventListener('click', function (e) { var b = e.target.closest('button[data-fut]'); if (!b) return; PN.fut = b.getAttribute('data-fut'); pnFormSync(); });
     $('pnSide').addEventListener('click', function (e) { var b = e.target.closest('button[data-side]'); if (!b) return; PN.side = +b.getAttribute('data-side') === -1 ? -1 : 1; pnFormSync(); });
     $('pnForm').addEventListener('input', function () { if (PN.msg) { PN.msg = null; pnMsgSync(); } });
-    $('pnTbl').addEventListener('click', function (e) { var b = e.target.closest('button[data-pndel]'); if (b) pnDel(+b.getAttribute('data-pndel'), b); });
+    $('pnTbl').addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-pndel]'); if (b) { pnDel(+b.getAttribute('data-pndel'), b); return; }
+      var gh = e.target.closest('tr[data-pngk]'); if (gh && !e.target.closest('input, select, button, .wb-help')) pnGToggle(gh.getAttribute('data-pngk'));   // 그룹 머리 줄 = 펼침/접힘
+    });
+    $('pnTbl').addEventListener('change', function (e) {   // 줄의 그룹 고르기 → 바로 배정 · 체크 = 여러 줄 넣기 선택
+      var sl = e.target.closest('select[data-pnasg]');
+      if (sl) { var v = sl.value; sl.blur(); pnAssign([+sl.getAttribute('data-pnasg')], v === '' ? null : Number(v)); return; }
+      var ck = e.target.closest('input[data-pnck]');
+      if (ck) { var id = ck.getAttribute('data-pnck'); if (ck.checked) PN.sel[id] = true; else delete PN.sel[id]; pnGBarSync(); }
+    });
+    $('pnGrp').addEventListener('click', function (e) {   // 그룹 요약: ✎ = 이름 바꾸기 모드 · × = 지우기(확인) · 줄 = 펼침/접힘
+      var r = e.target.closest('button[data-pngren]');
+      if (r) { PN.gEdit = +r.getAttribute('data-pngren'); PN.gmsg = null; $('pnGName').value = pnGName(PN.gEdit); pnGBarSync(); $('pnGName').focus(); $('pnGName').select(); return; }
+      var x = e.target.closest('button[data-pngdel]'); if (x) { pnGDel(+x.getAttribute('data-pngdel')); return; }
+      var tr = e.target.closest('tr[data-pngk]'); if (tr && !e.target.closest('button, .wb-help')) pnGToggle(tr.getAttribute('data-pngk'));
+    });
+    $('pnGForm').addEventListener('submit', function (e) { e.preventDefault(); pnGSubmit(); });
+    $('pnGName').addEventListener('keydown', function (e) { if (e.key === 'Escape' && PN.gEdit != null) { PN.gEdit = null; $('pnGName').value = ''; pnGBarSync(); } });
+    $('pnGName').addEventListener('input', function () { if (PN.gmsg && PN.gmsg !== 'busy') { PN.gmsg = null; pnGBarSync(); } });
+    $('pnGCancel').addEventListener('click', function () { PN.gEdit = null; $('pnGName').value = ''; PN.gmsg = null; pnGBarSync(); });
+    $('pnGMoveGo').addEventListener('click', function () {
+      var ids = Object.keys(PN.sel).map(Number); if (!ids.length) return;
+      var v = $('pnGMoveTo').value;
+      pnAssign(ids, v === '' ? null : Number(v)).then(function (ok) { if (ok) { PN.sel = {}; pnGBarSync(); if (PN.data) pnRender(); } });
+    });
+    $('pnGMoveClr').addEventListener('click', function () { PN.sel = {}; pnGBarSync(); if (PN.data) pnRender(); });
+    $('pnLeg').addEventListener('click', function (e) {   // 차트 칩 = 선 숨김/보임(기억)
+      var c = e.target.closest('[data-pnleg]'); if (!c) return;
+      var k = c.getAttribute('data-pnleg'); if (PN.cHide[k]) delete PN.cHide[k]; else PN.cHide[k] = true; pnSave();
+      if (PN.data && !PN.locked) { PN.hasChart = false; pnChart(PN.data); }
+    });
     ['pnAlias', 'pnQty', 'pnEntry', 'pnDate', 'pnNote'].forEach(function (id) { onEnter(id, pnSubmit); });   // Enter = 등록(submit 과 같은 길 · preventDefault 라 두 번 가지 않음)
     $('pnPwForm').addEventListener('submit', function (e) { e.preventDefault(); pnUnlock(); });   // 비밀번호 카드(Enter = 확인)
     onEnter('pnPw', pnUnlock);

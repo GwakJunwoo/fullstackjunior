@@ -423,6 +423,34 @@
     .otc-pn-t tbody tr.is-err td { color: var(--wb-faint); }
     .otc-pn-t tbody tr.is-err td.err { color: var(--wb-warn); white-space: normal; }
     .otc-pn-x { width: 24px; height: 24px; font-size: 14px; line-height: 1; color: var(--wb-muted); }
+    /* 그룹(사용자 2026-11-30) — 그룹 바(만들기/이름 바꾸기 · 여러 줄 넣기) · 요약 표(엔진 groups[].total) · 본 표의 그룹 머리 줄(누르면 펼침/접힘) · 줄마다 그룹 고르기 */
+    .otc-pn-gbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: var(--wb-s2) var(--wb-s4); border-bottom: 1px solid var(--wb-rule); }
+    .otc-pn-gform { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
+    .otc-pn-gform .wb-label { margin: 0; white-space: nowrap; }
+    .otc-pn-gbar [hidden] { display: none !important; }        /* 취소(이름 바꾸기 모드에서만) · 여러 줄 넣기(선택 있을 때만) — .wb-btn display 가 hidden 을 이기지 않게 */
+    .otc-pn-t td.otc-pn-al b { white-space: nowrap; }            /* 종목 코드(26-12)가 두 줄로 끊기지 않게 */
+    .otc-pn-gname { width: 150px; }
+    .otc-pn-gmove { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--wb-muted); white-space: nowrap; }
+    .otc-pn-gmove[hidden] { display: none; }
+    .otc-pn-gmove b { color: var(--wb-ink); }
+    select.otc-pn-gsel { width: auto; min-width: 84px; max-width: 150px; font-size: 12px; }
+    .otc-pn-gsum { border-bottom: 1px solid var(--wb-rule); }
+    .otc-pn-gsum .otc-pn-t td { height: 30px; }
+    .otc-pn-gsum tbody tr { cursor: pointer; }
+    .otc-pn-gsum tbody tr:hover { background: var(--wb-accent-soft); }
+    .otc-pn-gsum tbody tr.is-ung td { color: var(--wb-muted); }
+    .otc-pn-gsum tbody tr.is-ung td.pnl { color: inherit; }
+    .otc-pn-gsum td.gn { white-space: nowrap; }
+    .otc-pn-gsum td.gn i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: 3px; }
+    .otc-pn-gsum td.gact { white-space: nowrap; text-align: right; }
+    .otc-pn-caret { display: inline-block; width: 12px; color: var(--wb-muted); font-size: 10px; }
+    .otc-pn-t tbody tr.otc-pn-gh td { height: 26px; background: color-mix(in srgb, var(--wb-rule) 35%, var(--wb-surface)); border-top: 1px solid var(--wb-rule-strong); font-size: 12px; cursor: pointer; text-align: left; }
+    .otc-pn-t tbody tr.otc-pn-gh td b { font-weight: 600; }
+    .otc-pn-t tbody tr.otc-pn-gh td i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin: 0 6px 0 2px; vertical-align: 3px; }
+    .otc-pn-t tbody tr.otc-pn-gh.is-ung td { color: var(--wb-muted); }
+    .otc-pn-t td.ck, .otc-pn-t th.ck { width: 22px; padding-left: 6px; padding-right: 0; }
+    .otc-pn-t td.ck input { margin: 0; vertical-align: middle; }
+    .otc-pn-legend { margin-bottom: var(--wb-s2); }
     .otc-pn-x:hover { color: var(--wb-up); border-color: var(--wb-up); }
     .otc-pn-x:disabled { opacity: .4; cursor: not-allowed; }
     .otc-pn-al b { font-size: 13px; }
@@ -607,7 +635,7 @@
     <!-- 왼쪽(사용자 2026-11-11 추가 요구): 손익 실시간 pnl 차트 — 엔진 series(5초 기록 · 원 · 당일 손익 청산/미드 · 총 손익 청산) 그대로 · 접기(기억) -->
     <section class="wb-card" id="pnChartCard" aria-label="손익 실시간 차트">
       <div class="wb-card-head otc-pn-head"><span class="wb-card-title">손익 실시간 차트<span id="pnChartHelp"></span></span><span class="otc-rb-mini" id="pnChartMini"></span><span class="wb-card-meta" id="pnChartMeta"></span><button type="button" class="wb-chip" id="pnMiniBtn" aria-pressed="false" title="페이지 안에 떠 있는 작은 PnL 창 — 머리 줄을 잡고 옮김 · 보드·종목 스프레드·종목·브로커·팀 어느 탭에서도 유지 · 열려 있는 동안 5초 갱신 · 열림·위치 기억">미니 창</button><button type="button" class="wb-chip" id="pnPipBtn" aria-pressed="false" title="다른 창·프로그램 위에도 떠 있는 작은 PnL 창(Chrome 116+ · Document Picture-in-Picture) — 이 장외 호가 탭이 열려 있는 동안만">떠 있는 창</button><button type="button" class="wb-btn wb-btn--sm" id="pnChartFold" aria-expanded="true" aria-controls="pnChartBody">접기 ▴</button></div>
-      <div id="pnChartBody"><div class="otc-card-body"><div id="pnChartBox"><div class="otc-bo-ph">불러오는 중…</div></div><span class="otc-cap otc-pn-cap" id="pnChartCap"></span></div></div>
+      <div id="pnChartBody"><div class="otc-card-body"><div class="otc-sc-leg otc-pn-legend" id="pnLeg" role="group" aria-label="차트 선 — 누르면 숨김/보임"></div><div id="pnChartBox"><div class="otc-bo-ph">불러오는 중…</div></div><span class="otc-cap otc-pn-cap" id="pnChartCap"></span></div></div>
     </section>
     <div class="otc-pn-right">
     <section class="wb-card" aria-label="포지션 등록">
@@ -620,6 +648,7 @@
         <label class="wb-field"><span class="wb-label" id="pnQtyLab">수량(억)</span><input class="wb-input" id="pnQty" type="number" step="any" inputmode="decimal" placeholder="예: 100" aria-label="수량"></label>
         <label class="wb-field"><span class="wb-label" id="pnEntryLab">진입 금리(%) · 선택</span><input class="wb-input" id="pnEntry" type="number" step="any" inputmode="decimal" placeholder="선택" title="비우면 당일 손익만 · 넣으면 진입 대비 총 손익도" aria-label="진입(선택 — 비우면 당일 손익만)"></label>
         <label class="wb-field"><span class="wb-label">날짜 · 선택</span><input class="wb-input" type="date" id="pnDate" title="진입 날짜(선택) — 비우면 없음(엔진 null · 기본값 없음)" aria-label="진입 날짜(선택 — 비우면 없음)"></label>
+        <label class="wb-field"><span class="wb-label">그룹 · 선택</span><select class="wb-input otc-pn-gsel" id="pnGroup" title="등록하면서 그룹에 넣기(선택) — 비우면 미할당" aria-label="그룹(선택 — 비우면 미할당)"><option value="">미할당</option></select></label>
         <label class="wb-field"><span class="wb-label">메모(선택)</span><input class="wb-input otc-pn-note" id="pnNote" maxlength="80" placeholder="메모" aria-label="메모"></label>
         <div class="otc-btns"><button type="submit" class="wb-btn wb-btn--primary" id="pnAdd">등록</button></div>
         <span class="otc-pn-msg" id="pnMsg" role="status" aria-live="polite"></span>
@@ -629,6 +658,23 @@
       <!-- 머리 ? = 엔진 defs 문장 + '숫자는 엔진 값 그대로 · 저장 = 서버 positions.json'(푸터 글자는 숨김 · 사용자 2026-11-11) · 접으면 당일 손익(청산)·총 손익(청산) 작게(rbMini 문법) -->
       <div class="wb-card-head otc-pn-head"><span class="wb-card-title">포지션 실시간 손익<span id="pnHelp"></span></span><span class="otc-rb-mini" id="pnMini"></span><span class="wb-card-meta" id="pnMeta"><span class="wb-loading">불러오는 중…</span></span><button type="button" class="wb-btn wb-btn--sm" id="pnLock" title="이 탭의 비밀번호를 지우고 잠급니다(다시 보려면 비밀번호)">잠금 해제됨 · 잠그기</button><button type="button" class="wb-btn wb-btn--sm" id="pnFold" aria-expanded="true" aria-controls="pnGridBody">접기 ▴</button></div>
       <div id="pnGridBody">
+      <!-- 그룹(사용자 2026-11-30): 줄마다 그룹 하나(없으면 미할당) · 그룹 만들기/이름 바꾸기/지우기 · 여러 줄 한 번에 넣기 = /otc/pnl/group · /group/del · /assign(엔진 검증 · 응답 live 로 바로 그림)
+           요약 = 엔진 groups[].total · ungrouped.total 그대로(웹에서 다시 더하지 않음) · 미할당은 언제나 맨 아래 · 요약 줄/표 머리 줄을 누르면 그 그룹 줄 펼침/접힘(otc.pnl.ui 기억) -->
+      <div class="otc-pn-gbar" id="pnGBar">
+        <form class="otc-pn-gform" id="pnGForm" autocomplete="off" novalidate>
+          <span class="wb-label" id="pnGLab">새 그룹</span>
+          <input class="wb-input otc-pn-gname" id="pnGName" maxlength="30" placeholder="그룹 이름(30자)" aria-label="그룹 이름">
+          <button type="submit" class="wb-btn wb-btn--sm" id="pnGSave" data-pnw>+ 그룹</button>
+          <button type="button" class="wb-btn wb-btn--sm" id="pnGCancel" hidden>취소</button>
+        </form>
+        <span class="otc-pn-gmove" id="pnGMove" hidden>선택 <b id="pnGMoveN">0</b>줄 →
+          <select class="wb-input otc-pn-gsel" id="pnGMoveTo" aria-label="선택한 줄을 넣을 그룹" data-pnw><option value="">미할당</option></select>
+          <button type="button" class="wb-btn wb-btn--sm" id="pnGMoveGo" data-pnw>넣기</button>
+          <button type="button" class="wb-btn wb-btn--sm" id="pnGMoveClr">선택 해제</button>
+        </span>
+        <span class="otc-pn-msg" id="pnGMsg" role="status" aria-live="polite"></span>
+      </div>
+      <div class="wb-table-wrap otc-pn-gsum" id="pnGrp" hidden></div>
       <div class="wb-table-wrap otc-scroll" id="pnTbl"><div class="otc-skel"><span class="wb-loading">불러오는 중…</span></div></div>
       <dl class="wb-kpis otc-pn-kpis" id="pnTot" hidden></dl>
       <div class="otc-foot" id="pnFoot" style="padding: 0 var(--wb-s4) var(--wb-s3)" hidden></div>
@@ -722,6 +768,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="/assets/js/api.js"></script>
 <script src="/assets/js/wb-chart.js?v=20261022c"></script>
-<script src="/assets/js/wb-otc.js?v=20261130c"></script>
+<script src="/assets/js/wb-otc.js?v=20261130d"></script>
 </body>
 </html>
