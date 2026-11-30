@@ -959,7 +959,7 @@
     $('boStrip').innerHTML = (!rs.length ? '<span class="wb-muted">띠 종목 없음</span>' : rs.map(function (r) {
       var s = r.s, fut = s.kind === 'fut', off = !!SC.hide[s.alias];
       var tip = (s.nick || s.label || '') + ' · 전일 민평 ' + fy(s.prev) + ' → 지금 ' + fy(s.y) + (s.src ? ' · 출처 ' + s.src : '') + (s.t ? ' · 호가 ' + s.t : '') +
-        ((fut && isNum(s.px)) ? ' · 선물 ' + fp(s.prev_px) + ' → ' + fp(s.px) : '') + (isNum(s.rem) ? ' · 잔존 ' + s.rem + '년' : '') + ' — 누르면 선 숨김/보임';
+        ((fut && isNum(s.px)) ? ' · 선물 ' + fp(s.prev_px) + ' → ' + fp(s.px) : '') + (isNum(s.rem) ? ' · 잔존 ' + s.rem + '년' : '') + (s.basket ? ' · 옅은 가로선 = 전일 민평' : '') + ' — 누르면 선 숨김/보임';
       return '<button type="button" class="otc-sc-chip' + (r.bold ? ' is-bold' : '') + (s.basket ? ' is-bk' : '') + (fut ? ' is-fut' : '') + (off ? ' is-off' : '') + '" data-sc="' + esc(s.alias) + '" aria-pressed="' + (off ? 'false' : 'true') + '" title="' + esc(tip) + '">' +
         '<i style="background:' + scLine(r) + '"></i>' +
         '<span class="lab">' + esc(s.label || '') + ((s.alias && s.alias !== s.label) ? ' <b class="mono">' + esc(s.alias) + '</b>' : '') + '</span>' +
@@ -968,7 +968,7 @@
     }).join('')) +
       '<span class="otc-sc-end"><span class="wb-seg otc-sc-mode" role="group" aria-label="세로축"><button type="button" data-scm="y" aria-pressed="' + (SC.mode === 'y') + '"' + (SC.mode === 'y' ? ' class="is-active"' : '') + '>금리</button>' +
       '<button type="button" data-scm="bp" aria-pressed="' + (SC.mode === 'bp') + '"' + (SC.mode === 'bp' ? ' class="is-active"' : '') + '>전일 대비</button></span>' +
-      '<span class="otc-st-help">' + help((defs.strip || '만기순 금리 변동 = 지금 금리 − 전일 민평(bp)') + '\n차트 = 오늘 09:05~16:05 고정 · 30초 칸(그 시각까지 마지막으로 본 값) · 선은 지금 시각까지만 자란다\n굵은 선 = 3선 바스켓 종목과 3선(선물 가격 → 표준물 금리) · 흐린 선 = 2년·5년 지표\n지표물 = 장내 현재가(체결 전엔 장외 중간) · 비지표 = 장외 사자·팔자 중간\n칩 숫자 = 지금 값(엔진 strip) · 칩을 누르면 그 선 숨김/보임') + '</span></span>';
+      '<span class="otc-st-help">' + help((defs.strip || '만기순 금리 변동 = 지금 금리 − 전일 민평(bp)') + '\n차트 = 오늘 09:05~16:05 고정 · 30초 칸(그 시각까지 마지막으로 본 값) · 선은 지금 시각까지만 자란다\n굵은 선 = 3선 바스켓 종목과 3선(선물 가격 → 표준물 금리) · 흐린 선 = 2년·5년 지표\n지표물 = 장내 현재가(체결 전엔 장외 중간) · 비지표 = 장외 사자·팔자 중간\n옅은 가로선 = 바스켓 종목 전일 민평(금리 보기 · 엔진 prev 그대로 · 전일 대비 보기에선 0선과 같아 따로 긋지 않음)\n칩 숫자 = 지금 값(엔진 strip) · 칩을 누르면 그 선 숨김/보임') + '</span></span>';
     scBind();
     scDraw();
   }
@@ -1001,10 +1001,19 @@
     var ss = d.strip_series, ok = !!(ss && !ss.err && Array.isArray(ss.items));
     var t0 = ok && isNum(ss.t0) ? ss.t0 : 32700, t1 = ok && isNum(ss.t1) ? ss.t1 : 57900, st = ok && isNum(ss.step) ? ss.step : 30, n = ok && isNum(ss.n) ? ss.n : 0;
     var rs = ok ? scItems(d).filter(function (r) { return !SC.hide[r.s.alias]; }) : [];
-    var bp = SC.mode === 'bp', L = 50, R = 12, T = 10, B = 22, pw = w - L - R, ph = h - T - B;
+    var bp = SC.mode === 'bp', L = 50, R = 12, T = 10, B = 22;
     var lo = Infinity, hi = -Infinity;
     rs.forEach(function (r) { for (var i = 0; i < n; i++) { var v = scVal(r, r.y[i]); if (v != null) { if (v < lo) lo = v; if (v > hi) hi = v; } } });
     ctx.font = '11px ' + (cssv('--wb-font') || 'sans-serif'); ctx.textBaseline = 'middle';
+    // 바스켓 종목 전일 민평 가로선(사용자 2026-11-30) — 금리 보기만(전일 대비 보기에선 0선과 같음) · 숨긴 종목 제외 · 엔진 prev 그대로
+    var pl = (bp || !(hi >= lo)) ? [] : rs.filter(function (r) { return r.s.basket && isNum(r.prev); }).map(function (r) { return { r: r, v: r.prev, t: (r.s.alias || r.s.label || '') + ' 민평 ' + fy(r.prev) }; });
+    if (pl.length) {
+      ctx.font = '10px ' + (cssv('--wb-font') || 'sans-serif');
+      R = Math.max(R, 8 + Math.ceil(Math.max.apply(null, pl.map(function (p) { return ctx.measureText(p.t).width; }))));   // 라벨 자리 = 오른쪽 여백(선과 안 겹침)
+      ctx.font = '11px ' + (cssv('--wb-font') || 'sans-serif');
+      pl.forEach(function (p) { if (p.v < lo) lo = p.v; if (p.v > hi) hi = p.v; });   // 세로축 범위에 포함 — 화면 안에 들어오게
+    }
+    var pw = w - L - R, ph = h - T - B;
     if (!(hi >= lo)) {   // 그릴 값 없음 — 이유를 그대로(가짜 선 없음)
       ctx.fillStyle = cssv('--wb-muted'); ctx.textAlign = 'center';
       ctx.fillText(!ss ? '차트 계열 없음 — 엔진 응답에 strip_series 가 없다' : ss.err ? '차트 계산 실패 — ' + ss.err : !n ? '09:05 전 — 장 시작 뒤 그린다' : rs.length ? '오늘 값 없음' : '보이는 선 없음 — 칩을 눌러 켠다', w / 2, h / 2);
@@ -1040,6 +1049,19 @@
     });
     // 지금 시각 — 선 끝 세로 점선(흐리게)
     if (n > 0 && n - 1 < (t1 - t0) / st) { var nx = Math.round(X(t0 + (n - 1) * st)) + 0.5; ctx.strokeStyle = cssv('--wb-rule-strong'); ctx.setLineDash([1, 3]); ctx.beginPath(); ctx.moveTo(nx, T); ctx.lineTo(nx, T + ph); ctx.stroke(); ctx.setLineDash([]); }
+    // 전일 민평 가로선 — 그 종목 색 · 옅게 · 1px 점선 · 오른쪽 여백에 라벨(겹치면 위아래로 비킴)
+    if (pl.length) {
+      ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
+      pl.forEach(function (p) { var yy = Math.round(Y(p.v)) + 0.5; p.y = yy; ctx.strokeStyle = WBChart.alpha(p.r.col, 0.45); ctx.beginPath(); ctx.moveTo(L, yy); ctx.lineTo(L + pw, yy); ctx.stroke(); });
+      ctx.setLineDash([]);
+      var gap = 12, top = T + 5, bot = T + ph - 5;
+      pl.sort(function (a, b) { return a.y - b.y; });
+      pl.forEach(function (p, i) { p.ly = Math.max(p.y, i ? pl[i - 1].ly + gap : top); });   // 겹치면 아래로 밀기
+      if (pl[pl.length - 1].ly > bot) { pl[pl.length - 1].ly = bot; for (var pi = pl.length - 2; pi >= 0; pi--) pl[pi].ly = Math.min(pl[pi].ly, pl[pi + 1].ly - gap); }   // 바닥 넘치면 위로
+      ctx.font = '10px ' + (cssv('--wb-font') || 'sans-serif'); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      pl.forEach(function (p) { ctx.fillStyle = WBChart.alpha(p.r.col, 0.85); ctx.fillText(p.t, L + pw + 4, p.ly); });
+      ctx.font = '11px ' + (cssv('--wb-font') || 'sans-serif');
+    }
     // 선 — 흐린 것 먼저, 굵은 것 위에
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     rs.slice().sort(function (a, b) { return (a.bold ? 1 : 0) - (b.bold ? 1 : 0); }).forEach(function (r) {
