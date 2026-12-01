@@ -419,6 +419,8 @@
     .otc-pn-t td.tot-l { border-left: 1px solid var(--wb-rule); }
     .otc-pn-t td.src { color: var(--wb-muted); }
     .otc-pn-t td.src .otc-dot { width: 7px; height: 7px; margin-left: 4px; vertical-align: 1px; }
+    .otc-pn-t td .otc-pn-db { font-style: normal; font-size: 10px; letter-spacing: -0.2px; color: var(--wb-accent); }   /* 오늘 매매한 줄(엔진 day_base entry) — 전일 대비 칸 숫자가 진입 대비임을 표시(사용자 2026-12-01) */
+    .otc-pn-t td:not(.src) .otc-sub .otc-dot { width: 7px; height: 7px; vertical-align: 1px; }   /* day_warn 경고 점 */
     .otc-pn-t td.note { color: var(--wb-muted); max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
     .otc-pn-t tbody tr.is-err td { color: var(--wb-faint); }
     .otc-pn-t tbody tr.is-err td.err { color: var(--wb-warn); white-space: normal; }
@@ -768,6 +770,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="/assets/js/api.js"></script>
 <script src="/assets/js/wb-chart.js?v=20261022c"></script>
-<script src="/assets/js/wb-otc.js?v=20261130d"></script>
+<script src="/assets/js/wb-otc.js?v=20261201a"></script>
 </body>
 </html>

@@ -2371,6 +2371,9 @@
     var sideCl = r.side === 1 ? 'otc-buy' : 'otc-sell', sideTx = r.side === 1 ? '매수' : '매도';
     var fx = fut ? fp : fy, dec = fut ? 0 : 1, cu = fut ? '틱' : 'bp';
     var prevLab = fut ? '전일 종가' : '전일 민평', prevTx = isNum(r.prev) ? fx(r.prev) + (r.prev_date ? ' (' + r.prev_date + ')' : '') : '–';   // 엔진 prev · prev_date 그대로
+    var dayEnt = r.day_base === 'entry';   // 당일 기준(엔진 day_base · 사용자 2026-12-01) — 'entry' = 오늘 매매한 줄(날짜 = 오늘 + 진입값) · 당일 = 진입 대비(= 총) · 'prev' = 전일 민평/종가
+    var dayTx = (r.day_ref_label || '당일 기준') + ' ' + (isNum(r.day_ref) ? fx(r.day_ref) : '–') + (!dayEnt && r.prev_date ? ' (' + r.prev_date + ')' : '');   // 엔진 day_ref_label · day_ref 그대로(웹 계산 0) · 전일 기준이면 prev_date 병기
+    var dayWarn = r.day_warn || '';   // 엔진 경고(날짜만 오늘 · 진입값 없음) — 문장 그대로
     var hasEntry = isNum(r.entry);   // 진입값 선택(사용자 2026-11-11) — 없으면 진입·총 변동·총 손익 열은 '–'
     var sub = [r.nick, isNum(r.rem) ? '잔존 ' + r.rem + '년' : ''].filter(Boolean).join(' · ');
     var ck = '<td class="ck"><input type="checkbox" data-pnck="' + esc(r.id) + '"' + (PN.sel[r.id] ? ' checked' : '') + ' title="여러 줄 한 번에 그룹에 넣기 — 고른 뒤 위 그룹 바에서" aria-label="줄 선택"></td>';
@@ -2387,17 +2390,18 @@
     var midTx = fx(mk.mid), liqTx = fx(mk.liq);
     var srcTip = '출처 ' + (mk.src || '–') + (mk.t ? ' · ' + mk.t : '') + ' · 미드 ' + midTx + ' · 청산 ' + liqTx +
       ((mk.bid != null || mk.ask != null) ? ' · bid ' + fx(mk.bid) + ' / ask ' + fx(mk.ask) : '') + (mk.warn ? '\n' + mk.warn : '');
-    var dayTip = prevLab + ' ' + prevTx + ' 대비 · 미드 ' + fbp(chg, dec) + cu + ' · 청산 ' + fbp(chgL, dec) + cu;
+    var dayTip = dayTx + ' 대비 · 미드 ' + fbp(chg, dec) + cu + ' · 청산 ' + fbp(chgL, dec) + cu + (dayEnt ? '\n오늘 매매한 줄 — 전일 대비가 아니라 진입 대비(당일 = 총)' : '') + (dayWarn ? '\n' + dayWarn : '');
     var totTip = hasEntry ? '진입 ' + fx(r.entry) + ' 대비 · 미드 ' + fbp(tchg, dec) + cu + ' · 청산 ' + fbp(tchgL, dec) + cu : '진입값 없음';
-    function chgTd(v, vL, tip, cls) {   // 변동 칸 = 미드 기준 크게 + 청산 기준 작게(엔진 값 그대로)
-      if (!isNum(v)) return '<td class="num ' + cls + '" title="' + esc(tip) + '">–</td>';
-      return '<td class="num ' + cls + '" title="' + esc(tip) + '"><span class="' + sgn(v) + '">' + fbp(v, dec) + '</span><small class="wb-muted"> ' + cu + '</small><span class="otc-sub">청산 ' + bpSpan(vL, dec) + '</span></td>';
+    function chgTd(v, vL, tip, cls, tag) {   // 변동 칸 = 미드 기준 크게 + 청산 기준 작게(엔진 값 그대로) · tag = 작은 꼬리표(진입 대비 · 경고 점)
+      if (!isNum(v)) return '<td class="num ' + cls + '" title="' + esc(tip) + '">–' + (tag ? '<span class="otc-sub">' + tag + '</span>' : '') + '</td>';
+      return '<td class="num ' + cls + '" title="' + esc(tip) + '"><span class="' + sgn(v) + '">' + fbp(v, dec) + '</span><small class="wb-muted"> ' + cu + '</small><span class="otc-sub">' + (tag || '') + '청산 ' + bpSpan(vL, dec) + '</span></td>';
     }
+    var dayTag = (dayEnt ? '<em class="otc-pn-db">진입 대비</em> ' : '') + (dayWarn ? '<span class="otc-dot warn" aria-label="경고"></span> ' : '');   // 오늘 매매한 줄 = 숫자가 전일 대비 아님 · day_warn = 경고 점(지금 미드 칸 mark.warn 과 같은 문법)
     return '<tr data-pnid="' + esc(r.id) + '">' + head +
       '<td class="num src" title="' + esc(srcTip) + '"><b>' + midTx + '</b><span class="otc-sub">' + esc(mk.src || '–') + (mk.t ? ' ' + esc(mk.t) : '') + (mk.warn ? '<span class="otc-dot warn" aria-label="경고"></span>' : '') + '</span></td>' +
-      chgTd(chg, chgL, dayTip, '') +
-      '<td class="num pnl ' + sgn(r.pnl_liq) + '" title="당일 · 청산 ' + liqTx + ' − ' + prevLab + ' ' + esc(prevTx) + '">' + won(r.pnl_liq) + '</td>' +
-      '<td class="num ' + sgn(r.pnl_mid) + '" title="당일 · 미드 ' + midTx + ' − ' + prevLab + ' ' + esc(prevTx) + '">' + won(r.pnl_mid) + '</td>' +
+      chgTd(chg, chgL, dayTip, '', dayTag) +
+      '<td class="num pnl ' + sgn(r.pnl_liq) + '" title="' + esc('당일 · 청산 ' + liqTx + ' − ' + dayTx + (dayWarn ? '\n' + dayWarn : '')) + '">' + won(r.pnl_liq) + '</td>' +
+      '<td class="num ' + sgn(r.pnl_mid) + '" title="' + esc('당일 · 미드 ' + midTx + ' − ' + dayTx + (dayWarn ? '\n' + dayWarn : '')) + '">' + won(r.pnl_mid) + '</td>' +
       entryTd +
       chgTd(tchg, tchgL, totTip, 'tot') +
       '<td class="num tot pnl ' + sgn(r.pnl_tot_liq) + '" title="' + esc(hasEntry ? '총 · 청산 ' + liqTx + ' − 진입 ' + fx(r.entry) : '진입값 없음') + '">' + won(r.pnl_tot_liq) + '</td>' +
@@ -2416,13 +2420,14 @@
     if (!d) { if (PN.err) $('pnTbl').innerHTML = errBox('포지션', { message: PN.err }); pnFoldSync(); return; }
     var rows = d.positions || [], tot = d.total || {};
     var nEnt = isNum(tot.n_entry) ? tot.n_entry : null, nAll = isNum(tot.n) ? tot.n : rows.length;
+    var nDayEnt = rows.filter(function (r) { return r && r.day_base === 'entry'; }).length;   // 오늘 매매한 줄 수(엔진 day_base 세기만 · 사용자 2026-12-01) — 당일 합계 부제가 '전일 종가 대비 · 전부'로 틀리게 읽히지 않게
     var entSub = nEnt != null ? '진입값 있는 ' + nEnt + ' / ' + nAll + '개' + (nEnt === 0 ? ' — 없음' : '') : '';   // 총 손익 = 진입값 있는 것만(엔진 n_entry)
     pnGSum(d); pnGBarSync();
     var ae = doc.activeElement, holdTbl = !!(ae && ae.tagName === 'SELECT' && $('pnTbl').contains(ae));   // 줄의 그룹 고르기가 열려 있으면 5초 갱신이 표를 갈아엎지 않게(다음 주기에)
     if (holdTbl) { /* 표는 그대로 */ }
     else if (!rows.length) $('pnTbl').innerHTML = '<div class="otc-empty" style="padding:var(--wb-s4)">등록된 포지션 없음 — 위에서 등록</div>';
     else $('pnTbl').innerHTML = '<table class="wb-table otc-t otc-pn-t"><thead><tr>' +
-      '<th class="ck" title="여러 줄 한 번에 그룹에 넣기"></th><th class="lt">종목</th><th>방향</th><th class="num">수량</th><th class="num">지금 미드' + help(defs.mid ? defs.mid + (defs.src ? '\n' + defs.src : '') : '') + '</th><th class="num" title="전일 민평 · 전일 선물 종가 대비(미드 · 청산 기준 작게)">전일 대비</th>' +
+      '<th class="ck" title="여러 줄 한 번에 그룹에 넣기"></th><th class="lt">종목</th><th>방향</th><th class="num">수량</th><th class="num">지금 미드' + help(defs.mid ? defs.mid + (defs.src ? '\n' + defs.src : '') : '') + '</th><th class="num" title="전일 민평 · 전일 선물 종가 대비(미드 · 청산 기준 작게) · 단 오늘 매매한 줄(꼬리표 \'진입 대비\')은 진입값 대비">전일 대비</th>' +
       '<th class="num">당일 손익(청산)' + help(defs.pnl ? defs.pnl + (defs.liq ? '\n' + defs.liq : '') : '') + '</th><th class="num">당일 손익(미드)</th>' +
       '<th class="num tot" title="진입 금리/가격 · 날짜(선택 — 없으면 –)">진입</th><th class="num tot" title="진입 대비 변동(미드 · 청산 기준 작게) — 진입값 없으면 –">총 변동</th>' +
       '<th class="num tot">총 손익(청산)' + help(defs.tot) + '</th><th class="num tot">총 손익(미드)</th>' +
@@ -2432,7 +2437,7 @@
     if (!rows.length) { tt.hidden = true; tt.innerHTML = ''; }
     else {
       var kp = [
-        ['당일 손익(청산)', '<span class="wb-kpi-val ' + sgn(tot.pnl_liq) + '">' + won(tot.pnl_liq) + '<small>원</small></span>', isNum(tot.n_ok) && isNum(tot.n) && tot.n_ok < tot.n ? '평가 ' + tot.n_ok + ' / ' + tot.n + ' (실패 제외)' : '전일 종가 대비 · 전부', defs.pnl ? defs.pnl + (defs.liq ? '\n' + defs.liq : '') : defs.liq],
+        ['당일 손익(청산)', '<span class="wb-kpi-val ' + sgn(tot.pnl_liq) + '">' + won(tot.pnl_liq) + '<small>원</small></span>', isNum(tot.n_ok) && isNum(tot.n) && tot.n_ok < tot.n ? '평가 ' + tot.n_ok + ' / ' + tot.n + ' (실패 제외)' : (nDayEnt ? '전일 종가 대비 · 오늘 매매한 ' + nDayEnt + '줄은 진입 대비' : '전일 종가 대비 · 전부'), defs.pnl ? defs.pnl + (defs.liq ? '\n' + defs.liq : '') : defs.liq],
         ['당일 손익(미드)', '<span class="wb-kpi-val ' + sgn(tot.pnl_mid) + '">' + won(tot.pnl_mid) + '<small>원</small></span>', '', defs.mid],
         ['총 손익(청산)', '<span class="wb-kpi-val ' + sgn(tot.pnl_tot_liq) + '">' + won(tot.pnl_tot_liq) + '<small>원</small></span>', entSub, defs.tot],
         ['총 손익(미드)', '<span class="wb-kpi-val ' + sgn(tot.pnl_tot_mid) + '">' + won(tot.pnl_tot_mid) + '<small>원</small></span>', '', defs.tot],
