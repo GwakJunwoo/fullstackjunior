@@ -445,6 +445,7 @@
     .otc-pn-gsum td.gn { white-space: nowrap; }
     .otc-pn-gsum td.gn i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: 3px; }
     .otc-pn-gsum td.gact { white-space: nowrap; text-align: right; }
+    .otc-pn-gsum .otc-pn-net1 { padding: 0 8px; height: 24px; font-size: 12px; margin-right: 4px; }
     .otc-pn-caret { display: inline-block; width: 12px; color: var(--wb-muted); font-size: 10px; }
     .otc-pn-t tbody tr.otc-pn-gh td { height: 26px; background: color-mix(in srgb, var(--wb-rule) 35%, var(--wb-surface)); border-top: 1px solid var(--wb-rule-strong); font-size: 12px; cursor: pointer; text-align: left; }
     .otc-pn-t tbody tr.otc-pn-gh td b { font-weight: 600; }
@@ -674,6 +675,7 @@
           <button type="button" class="wb-btn wb-btn--sm" id="pnGMoveGo" data-pnw>넣기</button>
           <button type="button" class="wb-btn wb-btn--sm" id="pnGMoveClr">선택 해제</button>
         </span>
+        <button type="button" class="wb-btn wb-btn--sm" id="pnNet" data-pnw title="전체 넷팅 — 같은 그룹 · 같은 종목 줄을 순수량 한 줄로(오늘 매매 + 진입값 줄 제외 · 실행 전 자동 백업 · /otc/pnl/net · 판정은 엔진)">넷팅</button>
         <span class="otc-pn-msg" id="pnGMsg" role="status" aria-live="polite"></span>
       </div>
       <div class="wb-table-wrap otc-pn-gsum" id="pnGrp" hidden></div>
@@ -770,6 +772,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
 <script src="/assets/js/api.js"></script>
 <script src="/assets/js/wb-chart.js?v=20261022c"></script>
-<script src="/assets/js/wb-otc.js?v=20261201a"></script>
+<script src="/assets/js/wb-otc.js?v=20261202a"></script>
 </body>
 </html>

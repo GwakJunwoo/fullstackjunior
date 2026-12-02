@@ -247,9 +247,16 @@ def otc_pnl_assign(request: Request, body: dict | None = Body(default=None)):
     return _send(request, _api().pnl_assign, id=b.get("id"), group=b.get("group"))
 
 
+@router.post("/pnl/net", dependencies=[Depends(_pw)])
+def otc_pnl_net(request: Request, body: dict | None = Body(default=None)):
+    """같은 그룹 · 같은 종목 줄 넷팅(사용자 2026-12-02 · BQH 13da9f4e) — api.pnl_net(group) 그대로. 본문 {"group": "all" | 그룹 id | 0(미할당)} · 생략/null = 엔진 기본값 'all'.
+    대상 선정(오늘 매매 + 진입값 줄 제외)·순수량·0 줄 없앰·실행 전 positions 백업은 전부 엔진 — 라우터 검증·보정 0 · 합칠 줄 없으면 엔진이 ok:true · netted [] · why · 성공 = live 동봉."""
+    return _send(request, _api().pnl_net, group=(body or {}).get("group"))
+
+
 @router.post("/basis/keyin")
 def otc_basis_keyin(request: Request, body: dict | None = Body(default=None)):
-    """3선 선물 가격 키인(사용자 2026-11-05) — api.rt_basis_keyin(price) 그대로. 쓰기 경로는 이것과 /pnl/add · /pnl/del · /pnl/group · /pnl/group/del · /pnl/assign(내 포지션) 뿐.
+    """3선 선물 가격 키인(사용자 2026-11-05) — api.rt_basis_keyin(price) 그대로. 쓰기 경로는 이것과 /pnl/add · /pnl/del · /pnl/group · /pnl/group/del · /pnl/assign · /pnl/net(내 포지션) 뿐.
     본문 {"price": number|null} · null/생략 = 해제(_send 가 None 인자를 빼고 부르므로 엔진 기본값 = 해제).
     허용 시각(15:45 이후)·범위·숫자 여부는 엔진이 판정해 ok:false + why 로 답한다 — 라우터 검증·보정 0."""
     return _send(request, _api().rt_basis_keyin, price=(body or {}).get("price"))

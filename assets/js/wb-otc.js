@@ -2501,8 +2501,9 @@
         var t = b.total || {}, open = !PN.gFold[b.key];
         var nTx = isNum(t.n) ? (isNum(t.n_ok) && t.n_ok < t.n ? t.n_ok + ' / ' + t.n : String(t.n)) : String(b.ids.length);
         var entTip = isNum(t.n_entry) ? '진입값 있는 ' + t.n_entry + ' / ' + (isNum(t.n) ? t.n : b.ids.length) + '줄만' : '';
-        var act = b.ung ? '' : '<button type="button" class="wb-btn wb-btn--icon otc-pn-x" data-pngren="' + esc(b.id) + '" data-pnw title="이름 바꾸기" aria-label="이름 바꾸기"' + (PN.wBusy ? ' disabled' : '') + '>✎</button>' +
-          '<button type="button" class="wb-btn wb-btn--icon otc-pn-x" data-pngdel="' + esc(b.id) + '" data-pnw title="그룹 지우기 — 그 줄들은 미할당으로(포지션은 그대로)" aria-label="그룹 지우기"' + (PN.wBusy ? ' disabled' : '') + '>×</button>';
+        var net = b.ids.length > 1 ? '<button type="button" class="wb-btn wb-btn--sm otc-pn-net1" data-pngnet="' + (b.ung ? 'u' : esc(b.id)) + '" data-pnw title="이 그룹만 넷팅 — 같은 종목 줄을 순수량 한 줄로(오늘 진입 줄 제외 · 엔진이 판정 · 실행 전 백업)" aria-label="이 그룹만 넷팅"' + (PN.wBusy ? ' disabled' : '') + '>넷팅</button>' : '';
+        var act = net + (b.ung ? '' : '<button type="button" class="wb-btn wb-btn--icon otc-pn-x" data-pngren="' + esc(b.id) + '" data-pnw title="이름 바꾸기" aria-label="이름 바꾸기"' + (PN.wBusy ? ' disabled' : '') + '>✎</button>' +
+          '<button type="button" class="wb-btn wb-btn--icon otc-pn-x" data-pngdel="' + esc(b.id) + '" data-pnw title="그룹 지우기 — 그 줄들은 미할당으로(포지션은 그대로)" aria-label="그룹 지우기"' + (PN.wBusy ? ' disabled' : '') + '>×</button>');
         return '<tr data-pngk="' + b.key + '"' + (b.ung ? ' class="is-ung"' : '') + ' aria-expanded="' + (open ? 'true' : 'false') + '" title="누르면 아래 표에서 이 그룹 줄 ' + (open ? '접기' : '펼치기') + '">' +
           '<td class="lt gn"><span class="otc-pn-caret">' + (open ? '▾' : '▸') + '</span><i style="background:' + cssv(pnGCol(b.ci)) + '"></i><b>' + esc(b.name) + '</b></td>' +
           '<td class="num" title="' + esc(isNum(t.n_ok) && isNum(t.n) && t.n_ok < t.n ? '평가 ' + t.n_ok + ' / ' + t.n + '줄(실패 제외)' : '줄 수') + '">' + esc(nTx) + '</td>' +
@@ -2563,6 +2564,21 @@
   function pnAssign(ids, gid) {
     var to = gid == null ? '미할당' : pnGName(gid);
     return pnGPost('/otc/pnl/assign', { id: ids, group: gid }, function (r) { return (r.ids || ids).map(function (i) { return '#' + i; }).join(' ') + ' → ' + to; });
+  }
+  // ── 넷팅(사용자 2026-12-02 · BQH 13da9f4e) = /otc/pnl/net — 대상 선정·순수량·0 줄 없앰·백업은 전부 엔진(api.pnl_net) · 웹은 확인창 + 결과 한 줄(엔진 netted 세기만)
+  var PN_NET_TXT = '같은 그룹 · 같은 종목 줄을 순수량 한 줄로 합칩니다.\n진입값 · 진입 이후 누적 손익은 사라지고 전일 종가 기준만 남습니다.\n오늘 매매(진입값 있는) 줄은 제외.\n실행 전 자동 백업.';
+  function pnNetMsg(r, scope) {   // 엔진 netted 그대로 세기 — n_lines 합 = 합친 줄 · id 있음 = 새 줄 · id null = 순수량 0 이라 없앤 종목
+    var nt = (r && r.netted) || [];
+    if (!nt.length) return scope + ((r && r.why) || '합칠 줄 없음');
+    var n = 0, nNew = 0, nZero = 0;
+    nt.forEach(function (x) { n += isNum(x.n_lines) ? x.n_lines : 0; if (x.id == null) nZero++; else nNew++; });
+    return scope + n + '줄 합침 → ' + nNew + '줄' + (nZero ? ' · 0 된 종목 ' + nZero + '개 없앰' : '');
+  }
+  function pnNet(gid) {   // gid = undefined(전체 'all') | 그룹 id | null(미할당 → 0)
+    var all = gid === undefined, nm = all ? '' : (gid == null ? '미할당' : pnGName(gid));
+    var scope = all ? '' : nm + ' · ';
+    if (!window.confirm((all ? '전체 넷팅' : '"' + nm + '" 만 넷팅') + '\n\n' + PN_NET_TXT)) return;
+    pnGPost('/otc/pnl/net', { group: all ? 'all' : (gid == null ? 0 : gid) }, function (r) { return pnNetMsg(r, scope); });
   }
   function pnGToggle(key) { if (PN.gFold[key]) delete PN.gFold[key]; else PN.gFold[key] = true; pnSave(); if (PN.data) pnRender(); }
   function pnFoldSync() {   // 두 카드 접기(rbFold 문법) — 접으면 머리 줄에 당일 손익(청산) · 총 손익(청산) 작게(엔진 total 그대로 · 차트는 시계열 마지막 점)
@@ -3981,9 +3997,11 @@
       var r = e.target.closest('button[data-pngren]');
       if (r) { PN.gEdit = +r.getAttribute('data-pngren'); PN.gmsg = null; $('pnGName').value = pnGName(PN.gEdit); pnGBarSync(); $('pnGName').focus(); $('pnGName').select(); return; }
       var x = e.target.closest('button[data-pngdel]'); if (x) { pnGDel(+x.getAttribute('data-pngdel')); return; }
+      var nb = e.target.closest('button[data-pngnet]'); if (nb) { var gv = nb.getAttribute('data-pngnet'); pnNet(gv === 'u' ? null : +gv); return; }
       var tr = e.target.closest('tr[data-pngk]'); if (tr && !e.target.closest('button, .wb-help')) pnGToggle(tr.getAttribute('data-pngk'));
     });
     $('pnGForm').addEventListener('submit', function (e) { e.preventDefault(); pnGSubmit(); });
+    $('pnNet').addEventListener('click', function () { pnNet(); });   // 전체 넷팅(확인창)
     $('pnGName').addEventListener('keydown', function (e) { if (e.key === 'Escape' && PN.gEdit != null) { PN.gEdit = null; $('pnGName').value = ''; pnGBarSync(); } });
     $('pnGName').addEventListener('input', function () { if (PN.gmsg && PN.gmsg !== 'busy') { PN.gmsg = null; pnGBarSync(); } });
     $('pnGCancel').addEventListener('click', function () { PN.gEdit = null; $('pnGName').value = ''; PN.gmsg = null; pnGBarSync(); });
